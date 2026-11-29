@@ -5,6 +5,8 @@ import {
   DialogContent,
   DialogActions,
   Button,
+  Checkbox,
+  FormControlLabel,
   TextField,
   Box,
   Typography,
@@ -20,6 +22,7 @@ import PrintIcon from '@mui/icons-material/Print';
 import { rankDivingAwardEntries } from '../utils/divingAwards';
 import { rankStrengthEntries } from '../utils/strengthRanking';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition } from '../utils/awardRules';
+import { getResultPrintCourts } from '../utils/resultPrintCourts';
 
 const savedDivingJudgeNames = () => {
   try {
@@ -37,10 +40,12 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
   // Use React's useEffect to automatically sync the title and subtitle when the schedule prop changes
   const [title, setTitle] = useState('');
   const [subTitle, setSubTitle] = useState('');
+  const [showCourt, setShowCourt] = useState(false);
   const [signatureLabel, setSignatureLabel] = useState(() => localStorage.getItem('results_print_signature_label') ?? '裁判长签名：');
   const [signatureImage, setSignatureImage] = useState(localStorage.getItem('chief_signature') || '');
   const [divingJudgeNames, setDivingJudgeNames] = useState(savedDivingJudgeNames);
   const [divingReserveName, setDivingReserveName] = useState(localStorage.getItem('diving_reserve_name') || '');
+  const printCourts = getResultPrintCourts(Object.values(results || {}), schedule ? [schedule] : []);
 
   React.useEffect(() => {
     if (open && schedule) {
@@ -455,6 +460,12 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
                 size="small"
               />
             </Grid>
+            {!isTeamRanking && <Grid item xs={12}>
+              <FormControlLabel
+                control={<Checkbox checked={showCourt} onChange={event => setShowCourt(event.target.checked)} />}
+                label="显示项目场地"
+              />
+            </Grid>}
             <Grid item xs={12}>
               <TextField
                 fullWidth
@@ -505,6 +516,7 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
                 <span style={{ textAlign: 'left', overflowWrap: 'anywhere' }}>{isStrengthPrint ? '跳水·素质力量' : '跳水'}</span><span style={{ textAlign: 'center', overflowWrap: 'anywhere' }}>{schedule.name}</span><span style={{ textAlign: 'right', overflowWrap: 'anywhere' }}>{schedule.location || schedule.court || ''}</span>
               </Box>
             </> : <Typography variant="subtitle1" sx={{ fontSize: isTeamRanking ? '18px' : '14px', mt: 2 }}>{subTitle}</Typography>}
+            {!isTeamRanking && showCourt && <Typography className="result-print-court" sx={{ mt: 1, fontSize: '14px', fontFamily: '"SimSun", "宋体", serif', overflowWrap: 'anywhere' }}>场地：{printCourts.join('、') || '未设置'}</Typography>}
           </Box>
 
           {/* Table */}

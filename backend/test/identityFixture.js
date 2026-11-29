@@ -6,8 +6,10 @@ async function createFixture(port = 0) {
   process.env.JWT_SECRET = randomUUID();
   process.env.JWT_EXPIRE = '2h';
   process.env.NODE_ENV = port ? 'production' : 'test';
+  const mongoPort = Number(process.env.TEST_MONGO_PORT || 27188);
+  if (!Number.isInteger(mongoPort) || mongoPort < 1 || mongoPort > 65535) throw new Error('TEST_MONGO_PORT must be an integer between 1 and 65535');
   const dbName = `athlete_identity_test_${randomUUID().replaceAll('-', '')}`;
-  const uri = `mongodb://127.0.0.1:27188/${dbName}`;
+  const uri = `mongodb://127.0.0.1:${mongoPort}/${dbName}`;
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   try {
   const User = require('../models/User');

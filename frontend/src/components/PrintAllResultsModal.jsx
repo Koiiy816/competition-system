@@ -1,34 +1,17 @@
-import React, { useState } from 'react';
-import { Dialog, DialogTitle, DialogContent, DialogActions, Button, Box, Typography, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
+import React, { useEffect, useState } from 'react';
+import { Alert, Dialog, DialogTitle, DialogContent, DialogActions, Button, Box, TextField, Typography, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
 import PrintIcon from '@mui/icons-material/Print';
 import { isDivingResult, rankDivingAwardEntries } from '../utils/divingAwards';
 import { isStrengthResult, rankStrengthEntries } from '../utils/strengthRanking';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition } from '../utils/awardRules';
+import { getSportType, SPORT_TYPES, sportTypeLabel } from '../utils/competitionType';
+import { getResultPrintCourts } from '../utils/resultPrintCourts';
+import { BOOKLET_SIGNATURES_KEY, loadBookletSignatures, newSignatureGroup, newSignatureSlot } from '../utils/bookletSignatures';
 
 const scoreOf = (result) => Number(result?.finalScore ?? result?.score ?? 0) || 0;
 const athlete = (participant) => participant?.isVirtualTeam ? (participant.teamMembers || []).map((item) => item.name).filter(Boolean).join('、') || '未知' : participant?.teamName || participant?.name || participant?.user?.name || '未知';
 const unit = (participant) => participant?.schoolName || participant?.teamName || participant?.user?.schoolName || '-';
 const strengthActionName = (value) => String(value || '').replace(/提膝跳\s*10\s*次/g, '提膝跳').replace(/引体控\s*40\s*秒/g, '引体控');
-const savedChiefSignatures = () => {
-  try {
-    const saved = JSON.parse(localStorage.getItem('chief_signatures') || '[]');
-    if (Array.isArray(saved) && saved.length) return saved;
-  } catch {
-    // Fall through to the legacy single-signature value.
-  }
-  return [localStorage.getItem('chief_signature') || ''];
-};
-const savedOrganizerSignature = () => localStorage.getItem('organizer_signature') || '';
-const savedSignatureGroup = (key, legacyKey = '') => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) || '[]');
-    if (Array.isArray(saved) && saved.length) return saved;
-  } catch {
-    // Fall through to the legacy single-signature value.
-  }
-  const legacy = legacyKey ? localStorage.getItem(legacyKey) : '';
-  return legacy ? [legacy] : [''];
-};
 
 const rankRows = (rows, getValue) => {
   let previousValue = null;
@@ -58,33 +41,45 @@ const preparedResults = (results = []) => {
 };
 
 const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, teamRankings = [] }) => {
-  const [signatureImages, setSignatureImages] = useState(savedChiefSignatures);
-  const [deputySignatureImages, setDeputySignatureImages] = useState(() => savedSignatureGroup('deputy_chief_signatures'));
-  const [organizerSignatureImages, setOrganizerSignatureImages] = useState(() => savedSignatureGroup('organizer_signatures', 'organizer_signature'));
+  const [signatureGroups, setSignatureGroups] = useState(loadBookletSignatures);
+  const [signatureSaveError, setSignatureSaveError] = useState('');
+  const [signatureUploadError, setSignatureUploadError] = useState('');
+  const [pendingUploads, setPendingUploads] = useState(0);
+  useEffect(() => {
+    try {
+      localStorage.setItem(BOOKLET_SIGNATURES_KEY, JSON.stringify(signatureGroups));
+      setSignatureSaveError('');
+    } catch {
+      setSignatureSaveError('签名设置未能保存，请检查浏览器存储空间；当前预览仍可打印。');
+    }
+  }, [signatureGroups]);
   if (!competition) return null;
 
-  const schedules = Object.entries(groupedResults || {}).map(([name, results]) => ({ name, schedule: results.find((result) => result.schedule)?.schedule, entries: preparedResults(results) })).filter((section) => section.entries.length);
-  const reportHeader = (title, scheduleName = '', discipline = '跳水', schedule = null) => <Box className="report-header" sx={{ textAlign: 'center', mb: 0.8, fontFamily: '"SimSun", "宋体", serif' }}>
-    <Typography className="report-title" sx={{ fontSize: '24px', fontWeight: 'bold', lineHeight: 1.5, fontFamily: '"SimHei", "黑体", sans-serif' }}>{competition.name}</Typography>
+  const isWushu = getSportType(competition) === SPORT_TYPES.WUSHU;
+  const disciplineLabel = sportTypeLabel(competition);
+  const competitionTitle = <Typography className="report-title" sx={{ fontSize: '24px', fontWeight: 'bold', lineHeight: 1.5, textAlign: 'center', fontFamily: '"SimHei", "黑体", sans-serif' }}>{competition.name}</Typography>;
+  const schedules = Object.entries(groupedResults || {}).map(([name, results]) => ({ name, schedule: { ...results.find((result) => result.schedule)?.schedule, courts: getResultPrintCourts(results) }, entries: preparedResults(results) })).filter((section) => section.entries.length);
+  const reportHeader = (title, scheduleName = '', discipline = disciplineLabel, schedule = null, showCompetitionTitle = !isWushu) => <Box className="report-header" sx={{ textAlign: 'center', mb: 0.8, fontFamily: '"SimSun", "宋体", serif' }}>
+    {showCompetitionTitle && competitionTitle}
     <Typography className="report-subtitle" sx={{ fontSize: '18px', fontWeight: 'bold', lineHeight: 1.35, fontFamily: '"SimHei", "黑体", sans-serif' }}>{title}</Typography>
-    {scheduleName && <Box className="report-meta" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr)', columnGap: 1, alignItems: 'center', fontSize: '14px', mt: 0.5 }}><span style={{ textAlign: 'left', overflowWrap: 'anywhere' }}>{discipline}</span><span style={{ textAlign: 'center', overflowWrap: 'anywhere' }}>{scheduleName}</span><span style={{ textAlign: 'right', overflowWrap: 'anywhere' }}>{competition.location || schedule?.location || schedule?.court || ''}</span></Box>}
+    {scheduleName && <Box className="report-meta" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr)', columnGap: 1, alignItems: 'center', fontSize: '14px', mt: 0.5 }}><span style={{ textAlign: 'left', overflowWrap: 'anywhere' }}>{discipline}</span><span style={{ textAlign: 'center', overflowWrap: 'anywhere' }}>{scheduleName}<Box component="span" className="report-court" sx={{ display: 'block', mt: 0.5 }}>场地：{schedule?.courts?.join('、') || '未设置'}</Box></span><span style={{ textAlign: 'right', overflowWrap: 'anywhere' }}>{competition.location || schedule?.location || ''}</span></Box>}
   </Box>;
   const tableStyle = { borderTop: '1px solid black', borderBottom: '1px solid black' };
   const teamPage = teamRankings.length ? <Box className="report-page" key="team">
-    {reportHeader('团体总分')}
+    {reportHeader('团体总分', '', disciplineLabel, null, !isWushu || !signatureGroups.length)}
     <TableContainer className="report-table" sx={tableStyle}><Table size="small"><TableHead><TableRow>{['名次', '单位', '总分'].map((label) => <TableCell key={label} align="center">{label}</TableCell>)}</TableRow></TableHead><TableBody>
       {teamRankings.map((team, index) => <TableRow key={team.schoolName || index}><TableCell align="center">{index + 1}</TableCell><TableCell align="center">{team.schoolName}</TableCell><TableCell align="center">{Number(team.totalPoints || 0).toFixed(2)}</TableCell></TableRow>)}
     </TableBody></Table></TableContainer>
   </Box> : null;
 
-  const rankPage = ({ name, schedule, entries }) => {
+  const rankPage = ({ name, schedule, entries }, sectionIndex) => {
     const leader = entries.find((entry) => !entry.absent)?.score || 0;
-    const discipline = entries.some(({ result }) => isStrengthResult(result)) ? '跳水·素质力量' : '跳水';
+    const discipline = entries.some(({ result }) => isStrengthResult(result)) ? `${disciplineLabel}·素质力量` : disciplineLabel;
     const wushuAwards = isWushuFloorAwardCompetition(competition);
     const completedCount = entries.filter((entry) => !entry.absent).length;
     const headings = wushuAwards ? ['奖项', '姓名', '单位', '成绩', '备注'] : ['名次', '姓名', '单位', '成绩', '分差', '备注'];
     return <Box className="report-page" key={`${name}-rank`}>
-      {reportHeader(wushuAwards ? '成绩及奖项公告' : '名次公告', name, discipline, schedule)}
+      {reportHeader(wushuAwards ? '成绩及奖项公告' : '名次公告', name, discipline, schedule, !isWushu || (!signatureGroups.length && !teamPage && sectionIndex === 0))}
       <TableContainer className="report-table rank-table" sx={{ border: '1px solid black' }}><Table size="small"><TableHead><TableRow>{headings.map((label) => <TableCell key={label} align="center">{label}</TableCell>)}</TableRow></TableHead><TableBody>
         {entries.map((entry, index) => <TableRow key={entry.result._id || index}><TableCell align="center">{wushuAwards ? (entry.absent ? '弃权' : (getWushuFloorAwardLevel(entry.rank, completedCount, name) || '-')) : entry.rank}</TableCell><TableCell align="center">{athlete(entry.result.participant)}</TableCell><TableCell align="center">{unit(entry.result.participant)}</TableCell><TableCell align="center">{entry.absent ? '弃权' : entry.score.toFixed(2)}</TableCell>{!wushuAwards && <TableCell align="center">{entry.absent || entry.rank === 1 ? '' : (leader - entry.score).toFixed(2)}</TableCell>}<TableCell align="center">{entry.absent ? '弃权' : ''}</TableCell></TableRow>)}
       </TableBody></Table></TableContainer>
@@ -97,7 +92,7 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
       const leader = entries.find((entry) => !entry.absent)?.score || 0;
       const headings = ['姓名', '单位', '小项', '原始成绩', '积分', '总分', '总名次', '分差'];
       return <Box className="report-page report-detail-page" key={`${name}-detail`}>
-        {reportHeader('素质力量明细成绩公告', name, '跳水·素质力量', schedule)}
+        {reportHeader('素质力量明细成绩公告', name, `${disciplineLabel}·素质力量`, schedule)}
         <TableContainer className="report-table detail-table" sx={tableStyle}><Table size="small"><TableHead><TableRow>{headings.map((label) => <TableCell key={label} align="center">{label}</TableCell>)}</TableRow></TableHead><TableBody>
           {entries.flatMap((entry, entryIndex) => {
             const events = entry.result.details?.events || [];
@@ -132,7 +127,7 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
     const headings = ['姓名', '单位', '动作', '难度', 'E1', 'E2', 'E3', 'E4', 'E5', '得分', '轮次名次', '累计分', '总名次', '分差'];
     const columnWidths = ['12%', '13%', '15.5%', '5%', '4.5%', '4.5%', '4.5%', '4.5%', '4.5%', '6%', '6%', '7%', '7%', '5%'];
     return <Box className="report-page report-detail-page" key={`${name}-detail`}>
-      {reportHeader('明细成绩公告', name, '跳水', schedule)}
+      {reportHeader('明细成绩公告', name, disciplineLabel, schedule)}
       <TableContainer className="report-table detail-table" sx={tableStyle}><Table size="small" sx={{ tableLayout: 'fixed', width: '100%' }}><colgroup>{columnWidths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup><TableHead><TableRow>{headings.map((label) => <TableCell key={label} align="center">{label === '轮次名次' ? <>轮次<br />名次</> : label}</TableCell>)}</TableRow></TableHead><TableBody>
         {entries.flatMap((entry, entryIndex) => {
           const dives = entry.result.details?.dives || [];
@@ -154,59 +149,68 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
     </Box>;
   };
 
-  const signatureGroup = (label, images, prefix) => <Box sx={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: '90px minmax(0, 1fr)', alignItems: 'center', columnGap: '8mm' }}>
-    <Box sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>{label}：</Box>
+  const signatureGroup = ({ id, label, slots }) => <Box key={id} sx={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 3fr)', alignItems: 'center', columnGap: '8mm', breakInside: 'avoid' }}>
+    <Box sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>{label}{label && !/[：:]$/.test(label) ? '：' : ''}</Box>
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8mm 12mm' }}>
-      {images.map((signatureImage, index) => <Box key={`${prefix}-${index}`} sx={{ display: 'flex', alignItems: 'center', minHeight: '30px' }}>{signatureImage ? <img src={signatureImage} alt={`${label}签名 ${index + 1}`} style={{ maxWidth: '180px', maxHeight: '70px' }} /> : <Box sx={{ width: '180px', height: '30px', borderBottom: '1px solid black' }} />}</Box>)}
+      {slots.map((slot, index) => <Box key={slot.id} sx={{ display: 'flex', alignItems: 'center', minHeight: '30px' }}>{slot.image ? <img src={slot.image} alt={`${label || '签名栏目'}签名 ${index + 1}`} style={{ maxWidth: '100%', width: '180px', maxHeight: '70px', objectFit: 'contain' }} /> : <Box sx={{ width: '180px', maxWidth: '100%', height: '30px', borderBottom: '1px solid black' }} />}</Box>)}
     </Box>
   </Box>;
-  const signaturePage = <Box className="report-page chief-signature-page" key="chief-signature-page">
-    <Typography sx={{ mt: '18mm', textAlign: 'center', fontSize: '17pt', fontWeight: 'bold', fontFamily: '"SimHei", "黑体", sans-serif' }}>裁判长、副裁判长、编排长签名页</Typography>
+  const signaturePage = signatureGroups.length ? <Box className="report-page chief-signature-page" key="chief-signature-page">
+    {isWushu && competitionTitle}
+    <Typography sx={{ mt: '18mm', textAlign: 'center', fontSize: '17pt', fontWeight: 'bold', fontFamily: '"SimHei", "黑体", sans-serif' }}>签名页</Typography>
     <Box sx={{ mt: '12mm', ml: '8%', mr: '8%', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', rowGap: '8mm', fontSize: '14pt', fontFamily: '"SimSun", "宋体", serif' }}>
-      {signatureGroup('裁判长', signatureImages, 'chief')}
-      {signatureGroup('副裁判长', deputySignatureImages, 'deputy')}
-      {signatureGroup('编排长', organizerSignatureImages, 'organizer')}
+      {signatureGroups.map(signatureGroup)}
     </Box>
-  </Box>;
+  </Box> : null;
 
-  const saveSignatures = (next) => {
-    setSignatureImages(next);
-    localStorage.setItem('chief_signatures', JSON.stringify(next));
-  };
-  const uploadSignature = (index, event) => {
+  const updateSignatureGroup = (id, update) => setSignatureGroups(current => current.map(group => group.id === id ? update(group) : group));
+  const updateSignatureImage = (groupId, slotId, image) => updateSignatureGroup(groupId, group => ({ ...group, slots: group.slots.map(slot => slot.id === slotId ? { ...slot, image } : slot) }));
+  const uploadSignature = (groupId, slotId, event) => {
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setSignatureUploadError('请选择图片格式的签名文件。');
+      return;
+    }
+    setSignatureUploadError('');
+    setPendingUploads(current => current + 1);
     const reader = new FileReader();
-    reader.onloadend = () => {
-      const next = [...signatureImages];
-      next[index] = reader.result;
-      saveSignatures(next);
-    };
+    reader.onload = () => updateSignatureImage(groupId, slotId, String(reader.result || ''));
+    reader.onerror = () => setSignatureUploadError('签名图片读取失败，请重新上传。');
+    reader.onloadend = () => setPendingUploads(current => current - 1);
     reader.readAsDataURL(file);
   };
-  const saveSignatureGroup = (key, setImages, next) => {
-    setImages(next);
-    localStorage.setItem(key, JSON.stringify(next));
-  };
-  const uploadSignatureGroup = (key, setImages, images, index, event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const next = [...images];
-      next[index] = reader.result;
-      saveSignatureGroup(key, setImages, next);
-    };
-    reader.readAsDataURL(file);
-  };
-  const clearSignatureGroupItem = (key, setImages, images, index) => saveSignatureGroup(key, setImages, images.map((item, itemIndex) => itemIndex === index ? '' : item));
-  const removeSignatureGroupItem = (key, setImages, images, index) => saveSignatureGroup(key, setImages, images.filter((_, itemIndex) => itemIndex !== index));
-  const signatureControls = (label, key, images, setImages, allowRemove = true) => <Box sx={{ display: 'grid', gap: 1, mt: 1 }}><Typography variant="body2" sx={{ fontWeight: 'bold' }}>{label}</Typography>{images.map((signatureImage, index) => <Box key={`${key}-${index}`} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Typography variant="body2">{label} {index + 1}</Typography><Button variant="outlined" component="label" size="small">{signatureImage ? '更换签名' : '上传签名'}<input type="file" hidden accept="image/*" onChange={(event) => uploadSignatureGroup(key, setImages, images, index, event)} /></Button>{signatureImage && <Button size="small" color="error" onClick={() => clearSignatureGroupItem(key, setImages, images, index)}>清除</Button>}{allowRemove && images.length > 1 && <Button size="small" color="error" onClick={() => removeSignatureGroupItem(key, setImages, images, index)}>删除此位</Button>}</Box>)}<Button sx={{ justifySelf: 'start' }} variant="outlined" size="small" onClick={() => saveSignatureGroup(key, setImages, [...images, ''])}>新增{label}签名</Button></Box>;
+  const signatureControls = (group) => <Box key={group.id} sx={{ display: 'grid', gap: 1, mt: 2, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+      <TextField size="small" label="签名栏目名称" value={group.label} inputProps={{ maxLength: 60 }} onChange={event => updateSignatureGroup(group.id, current => ({ ...current, label: event.target.value }))} />
+      <Button color="error" size="small" onClick={() => setSignatureGroups(current => current.filter(item => item.id !== group.id))}>删除栏目</Button>
+    </Box>
+    {group.slots.map((slot, index) => <Box key={slot.id} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+      <Typography variant="body2">签名位 {index + 1}</Typography>
+      {slot.image && <img src={slot.image} alt={`${group.label || '签名栏目'}签名 ${index + 1}预览`} style={{ maxWidth: 120, maxHeight: 45 }} />}
+      <Button variant="outlined" component="label" size="small" disabled={pendingUploads > 0}>{slot.image ? '更换签名' : '上传签名'}<input type="file" hidden accept="image/*" disabled={pendingUploads > 0} aria-label={`${group.label || '签名栏目'}签名位 ${index + 1}`} onChange={event => uploadSignature(group.id, slot.id, event)} /></Button>
+      {slot.image && <Button size="small" color="error" onClick={() => updateSignatureImage(group.id, slot.id, '')}>清除图片</Button>}
+      {group.slots.length > 1 && <Button size="small" color="error" onClick={() => updateSignatureGroup(group.id, current => ({ ...current, slots: current.slots.filter(item => item.id !== slot.id) }))}>删除签名位</Button>}
+    </Box>)}
+    <Button sx={{ justifySelf: 'start' }} variant="outlined" size="small" onClick={() => updateSignatureGroup(group.id, current => ({ ...current, slots: [...current.slots, newSignatureSlot()] }))}>增加签名位</Button>
+  </Box>;
 
   return <Dialog open={open} onClose={onClose} maxWidth="xl" fullWidth className="all-results-print-dialog" PaperProps={{ sx: { minHeight: '80vh' } }}>
-    <DialogTitle className="no-print" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><Typography variant="h6">打印总成绩册</Typography><Button variant="contained" startIcon={<PrintIcon />} onClick={() => window.print()}>打印</Button></DialogTitle>
-    <DialogContent dividers sx={{ bgcolor: '#f5f5f5' }}><Box className="no-print" sx={{ mb: 2 }}><Typography variant="body2" color="text.secondary" gutterBottom>裁判长、副裁判长、编排长电子签会显示在总成绩册第一页的独立签名页；每类签名名称只显示一次，可按需新增多个签名。</Typography>{signatureControls('裁判长', 'chief_signatures', signatureImages, setSignatureImages)}{signatureControls('副裁判长', 'deputy_chief_signatures', deputySignatureImages, setDeputySignatureImages)}{signatureControls('编排长', 'organizer_signatures', organizerSignatureImages, setOrganizerSignatureImages)}</Box>
-      <Box className="all-results-printable" sx={{ p: 3, bgcolor: 'white', color: 'black' }}>{signaturePage}{teamPage}{schedules.map(rankPage)}{schedules.map(detailPage)}
+    <DialogTitle className="no-print" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><Typography variant="h6">打印总成绩册</Typography><Button variant="contained" startIcon={<PrintIcon />} disabled={pendingUploads > 0} onClick={() => window.print()}>{pendingUploads > 0 ? '签名读取中…' : '打印'}</Button></DialogTitle>
+    <DialogContent dividers sx={{ bgcolor: '#f5f5f5' }}><Box className="no-print" sx={{ mb: 2 }}>
+      <Typography variant="body2" color="text.secondary" gutterBottom>可增删签名栏目、修改名称，并为每个签名位上传图片。格式和签名自动保存在当前浏览器，下次打开时沿用；删除全部栏目后不打印签名页。</Typography>
+      {signatureSaveError && <Alert severity="error" sx={{ mt: 1 }}>{signatureSaveError}</Alert>}
+      {signatureUploadError && <Alert severity="error" sx={{ mt: 1 }}>{signatureUploadError}</Alert>}
+      {signatureGroups.map(signatureControls)}
+      <Button sx={{ mt: 2 }} variant="outlined" onClick={() => setSignatureGroups(current => [...current, newSignatureGroup()])}>新增签名栏目</Button>
+    </Box>
+      <Box className="all-results-printable" sx={{ p: 3, bgcolor: 'white', color: 'black',
+        '& > .report-page + .report-page': { mt: '10mm' },
+        '& .report-header': { breakInside: 'avoid', breakAfter: 'avoid' },
+        '& .report-table tr': { breakInside: 'avoid' },
+        '@media print': { '& > .report-page + .report-page': { mt: 0 } }
+      }}>{!signatureGroups.length && !teamPage && !schedules.length && isWushu && competitionTitle}{signaturePage}{teamPage}{schedules.map(rankPage)}{schedules.map(detailPage)}
         <style>{`@media print { @page { size: A4 portrait; margin: 10mm; } body > * { display: none !important; } body > .all-results-print-dialog { display: block !important; } .all-results-print-dialog { position: static !important; width: 100% !important; height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; } .all-results-print-dialog .MuiDialog-container, .all-results-print-dialog .MuiPaper-root, .all-results-print-dialog .MuiDialogContent-root { display: block !important; position: static !important; width: 100% !important; height: auto !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; box-shadow: none !important; background: #fff !important; } .all-results-printable { position: static !important; width: 100% !important; padding: 0 !important; background: #fff !important; } .no-print, .MuiBackdrop-root { display: none !important; visibility: hidden !important; height: 0 !important; min-height: 0 !important; overflow: hidden !important; } .report-page { break-before: page; page-break-before: always; } .report-page:first-child { break-before: auto; page-break-before: auto; } .chief-signature-page { min-height: 0 !important; height: auto !important; } .report-table { overflow: visible !important; } .report-table table { width: 100%; border-collapse: collapse; } .report-title { font-size: 18pt !important; } .report-subtitle { font-size: 14pt !important; } .report-meta { font-size: 10pt !important; } .rank-table th, .rank-table td { border-bottom: 1px solid #000 !important; border-right: 1px solid #000 !important; padding: 4px 6px !important; color: #000 !important; font-family: SimSun, serif !important; font-size: 12pt !important; white-space: nowrap; } .rank-table th:last-child, .rank-table td:last-child { border-right: none !important; } .rank-table th { font-weight: bold !important; } .rank-table td:nth-child(2), .rank-table td:nth-child(3) { white-space: normal !important; word-break: break-all !important; overflow-wrap: anywhere !important; } .report-table:not(.rank-table):not(.detail-table) th, .report-table:not(.rank-table):not(.detail-table) td { border-bottom: 1px solid #000 !important; padding: 4px 5px !important; color: #000 !important; font-family: SimSun, serif !important; font-size: 10pt !important; white-space: nowrap; } .detail-table .MuiTableHead-root .MuiTableCell-root { border: 1px solid #000 !important; padding: 3px 2px !important; color: #000 !important; font-family: SimSun, serif !important; font-size: 9.5pt !important; line-height: 1.25 !important; white-space: nowrap; } .detail-table .MuiTableBody-root .MuiTableCell-root { border: none !important; padding: 3px 2px !important; color: #000 !important; font-family: SimSun, serif !important; font-size: 9.5pt !important; line-height: 1.25 !important; white-space: nowrap; } .detail-table .detail-name-cell, .detail-table .detail-unit-cell, .detail-table .detail-action-cell { white-space: normal !important; word-break: break-all !important; overflow-wrap: anywhere !important; } }`}</style>
       </Box>
     </DialogContent><DialogActions className="no-print"><Button onClick={onClose}>取消</Button></DialogActions>
