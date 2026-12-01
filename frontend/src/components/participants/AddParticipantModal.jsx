@@ -29,7 +29,7 @@ import participantService from '../../services/participantService';
 import { useAuth } from '../../contexts/AuthContext';
 import { parseChineseResidentIdentityNumber } from '../../utils/certificateInfo';
 import { createRequestKey } from '../../utils/requestKey';
-import { getAgeGroupDisplayName, getEventDisplayName } from '../../utils/trampolineRegistration';
+import { getAgeGroupDisplayName, getEventDisplayName, getTrampolineAdminEventGroup, getTrampolineAdminEvents, getTrampolineEventGroup, getTrampolineEvents } from '../../utils/trampolineRegistration';
 import { getTrampolineParticipantCoaches, getFilledTrampolineCoaches, validateTrampolineStaff } from '../../utils/trampolineStaff';
 
 const isDivingEntry = (competition) => isDivingCompetition(competition);
@@ -143,7 +143,7 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
                 event: editData.event || '',
                 groupTeam: editData.groupTeam || '',
                 manualEventGroup: editData.manualEventGroup || '',
-                grade: editData.grade || editData.ageGroup || '',
+                grade: isTrampolineCompetition(res.data) ? editData.ageGroup || editData.grade || '' : editData.grade || editData.ageGroup || '',
                 gender: editData.gender || '',
                 idCard: editData.idCard || '',
                 birthDate: editData.birthDate ? new Date(editData.birthDate).toISOString().split('T')[0] : '',
@@ -232,6 +232,10 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
     setFormData(prev => ({
       ...prev,
       [name]: val,
+      ...(isTrampolineCompetition(competition) && ['grade', 'gender'].includes(name) && val !== prev[name] ? { event: '', groupTeam: '' } : {}),
+      ...(isTrampolineCompetition(competition) && name === 'event' ? {
+        grade: getTrampolineAdminEventGroup(competition, competition.events?.find(event => event.name === val), prev.grade) || prev.grade
+      } : {}),
       // 切换比赛项目时不把上一项目的队伍编号带到新项目。
       ...(name === 'event' && val !== prev.event ? { groupTeam: '' } : {})
     }));
@@ -243,6 +247,15 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
     if (name === 'idCard') {
        const certificateInfo = parseChineseResidentIdentityNumber(val);
        if (certificateInfo) {
+          if (isTrampolineCompetition(competition)) {
+            const eligible = getTrampolineEvents(competition, certificateInfo.birthDate, certificateInfo.gender);
+            setFormData(prev => {
+              const selected = eligible.find(event => event.name === prev.event);
+              return { ...prev, idCard: val, birthDate: certificateInfo.birthDate, gender: certificateInfo.gender,
+                grade: selected?.matchedGroup || eligible[0]?.matchedGroup || '', event: selected?.name || '', groupTeam: selected ? prev.groupTeam : '' };
+            });
+            return;
+          }
           const year = certificateInfo.birthDate.substring(0, 4);
           const autoGender = certificateInfo.gender;
           
@@ -268,6 +281,7 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
 
   const getAvailableEvents = () => {
     if (!competition?.events) return [];
+    if (isTrampolineCompetition(competition)) return getTrampolineAdminEvents(competition, formData, editData?.event);
     
     const selectedGroup = formData.grade;
     const selectedGender = formData.gender;
@@ -331,6 +345,14 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
     if (!formData.grade) newErrors.grade = '请选择年龄组别';
     if (!formData.event) newErrors.event = '请选择比赛项目';
     const eventConfig = competition?.events?.find((event) => event.name === formData.event);
+    if (isTrampolineCompetition(competition) && formData.event) {
+      const group = getTrampolineAdminEventGroup(competition, eventConfig, formData.grade);
+      if (!getTrampolineAdminEvents(competition, formData).some(event => event.name === formData.event)) {
+        newErrors.event = '项目与当前组别或性别不匹配，请重新选择';
+      } else if (!group || getTrampolineEventGroup(competition, eventConfig, formData.birthDate) !== group) {
+        newErrors.event = '出生日期不符合所选项目的年龄组别';
+      }
+    }
     if (groupTeamRequired && eventConfig?.isGroupEvent && !formData.groupTeam.trim()) newErrors.groupTeam = '请填写队伍编号';
     if (editTrampolineCoaches) {
       const coachError = validateTrampolineStaff({ coaches }, 1);
@@ -352,13 +374,15 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
     try {
       // 新增记录沿用管理员直接添加即通过的规则；编辑时不改变原有审核状态。
       const eventConfig = competition.events?.find(e => e.name === formData.event);
+      const submittedGroup = isTrampolineCompetition(competition)
+        ? getTrampolineAdminEventGroup(competition, eventConfig, formData.grade) : formData.grade;
       const submitData = {
         ...formData,
         ...(editTrampolineCoaches ? { trampolineCoaches: coaches } : {}),
         groupTeam: eventConfig?.isGroupEvent ? formData.groupTeam.trim() : '',
         ...(canManageAthleteIdentity ? { athleteNumber, athleteRequestKey, ...(editData ? { updatedAt: editData.updatedAt } : {}) } : {}),
-        grade: formData.grade, // 确保 grade 字段也被正确更新
-        ageGroup: formData.grade, // 保持与前台报名一致，保存到 ageGroup 字段
+        grade: submittedGroup,
+        ageGroup: submittedGroup,
         ...(editData ? {} : { status: 'approved' })
       };
 
@@ -403,6 +427,11 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
   };
 
   const availableEvents = getAvailableEvents();
+  const configuredGroups = [...new Set((competition?.events || []).flatMap(event => event.ageGroups || []))];
+  const displayedGroups = isTrampolineCompetition(competition)
+    ? configuredGroups.filter((group, index) => configuredGroups.findIndex(other => getAgeGroupDisplayName(competition, other) === getAgeGroupDisplayName(competition, group)) === index)
+      .map(group => getAgeGroupDisplayName(competition, group) === getAgeGroupDisplayName(competition, formData.grade) ? formData.grade : group)
+    : configuredGroups;
   const selectedEventConfig = competition?.events?.find((event) => event.name === formData.event);
   // legacy 标记用于保留历史资料的可见性；有队伍编号的旧记录也继续按集体项目呈现。
   const selectedEventIsGroup = Boolean(selectedEventConfig?.isGroupEvent || (editData && editData.event === formData.event && editData.groupTeam));
@@ -517,20 +546,13 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
                 >
                   {/* 如果当前 formData.grade 不在默认选项中，将其作为额外选项加入，防止回显空白 */}
                   {formData.grade && 
-                    !competition?.events?.some(e => e.ageGroups?.includes(formData.grade)) &&
+                    !displayedGroups.includes(formData.grade) &&
                     !gradeOptions.some(o => o.value === formData.grade) && (
                       <MenuItem key={formData.grade} value={formData.grade}>
                         {getAgeGroupDisplayName(competition, formData.grade)}
                       </MenuItem>
                   )}
-                  {competition?.events?.reduce((acc, current) => {
-                     if (current.ageGroups) {
-                        current.ageGroups.forEach(g => {
-                           if (!acc.includes(g)) acc.push(g);
-                        });
-                     }
-                     return acc;
-                  }, []).map(group => (
+                    {displayedGroups.map(group => (
                     <MenuItem key={group} value={group}>{getAgeGroupDisplayName(competition, group)}</MenuItem>
                   ))}
                   {/* 如果比赛没有配置组别，退回默认 */}
@@ -556,8 +578,10 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
                     <MenuItem value="" disabled>没有符合当前组别和性别的项目</MenuItem>
                   ) : (
                     availableEvents.map(event => (
-                      <MenuItem key={event.name} value={event.name}>
-                        {getEventDisplayName(competition, event)}{event.legacy ? '（历史项目）' : ''}
+                        <MenuItem key={event.name} value={event.name} disabled={isTrampolineCompetition(competition) && event.legacy}>
+                          {getEventDisplayName(competition, event)}{event.legacy ? isTrampolineCompetition(competition)
+                            ? `（原报名：${(event.ageGroups || []).map(group => getAgeGroupDisplayName(competition, group)).join('、') || event.name}，请重新选择）`
+                            : '（历史项目）' : ''}
                       </MenuItem>
                     ))
                   )}

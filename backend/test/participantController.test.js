@@ -80,3 +80,44 @@ test('wushu collective event grouping separates same-school teams by their team 
     Competition.findById = originalCompetitionFind;
   }
 });
+
+test('trampoline event grouping merges equivalent U8 labels without merging other events or school teams', async () => {
+  const originals = { find: Participant.find, count: Participant.countDocuments, competition: Competition.findById };
+  const { buildTrampolineCompetition } = require('../data/trampoline2026');
+  const event = '小网U8组女子蹦床个人';
+  const rows = [
+    ...Array.from({ length: 4 }, (_, i) => ({ name: `甲${i}`, event, ageGroup: '小网U8组', gender: 'female' })),
+    ...Array.from({ length: 8 }, (_, i) => ({ name: `乙${i}`, event, ageGroup: 'U8组', gender: 'female' })),
+    { name: '旧格式', event: ` ${event} `, ageGroup: '女子小网U8组', gender: '女' },
+    { name: '年级回退', event, grade: 'U8组', gender: 'female' },
+    { name: '男子', event: '小网U8组男子蹦床个人', ageGroup: '小网U8组', gender: 'male' },
+    { name: 'U7', event: '小网U7组女子蹦床个人', ageGroup: '小网U7组', gender: 'female' },
+    { name: '大网', event: '大网U8组蹦床个人', ageGroup: '大网U8组', gender: 'female' },
+    { name: '队员甲', event: '小网小学组蹦床操', ageGroup: '小网小学组', schoolName: '学校甲', gender: 'male' },
+    { name: '队员乙', event: '小网小学组蹦床操', ageGroup: '小网小学组', schoolName: '学校乙', gender: 'female' }
+  ];
+  const before = JSON.stringify(rows);
+  let findCalls = 0;
+  Participant.countDocuments = async () => rows.length;
+  Participant.find = () => ++findCalls === 1
+    ? { select() { return this; }, lean: async () => rows }
+    : { populate() { return this; }, skip() { return this; }, limit() { return this; }, sort: async () => rows };
+  Competition.findById = () => ({ select: async () => buildTrampolineCompetition('test') });
+  const response = { status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; } };
+  try {
+    await getParticipants({ params: { competitionId: '507f1f77bcf86cd799439011' }, query: { groupBy: 'event', limit: '5000' } }, response, assert.fail);
+    assert.equal(response.statusCode, 200);
+    const femaleU8 = response.body.data.filter(group => group.event === event);
+    assert.equal(femaleU8.length, 1);
+    assert.equal(femaleU8[0].participants.length, 14);
+    assert.equal(femaleU8[0].ageGroup, '女子小网U8组');
+    assert.equal(response.body.groupCount, 6);
+    assert.equal(response.body.data.reduce((sum, group) => sum + group.participants.length, 0), rows.length);
+    assert.deepEqual(response.body.data.filter(group => group.isCollective).map(group => group.schoolName), ['学校甲', '学校乙']);
+    assert.equal(JSON.stringify(rows), before, 'view grouping must not rewrite registration records');
+  } finally {
+    Participant.find = originals.find;
+    Participant.countDocuments = originals.count;
+    Competition.findById = originals.competition;
+  }
+});

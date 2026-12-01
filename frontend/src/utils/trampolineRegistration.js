@@ -11,6 +11,22 @@ export const getAgeGroupDisplayName = (competition, group) => {
   return isTrampolineCompetition(competition) ? name.replace(/^(?:混合集体\s*)?(?:男子|女子)?(?:大网|小网)/, '') : name;
 };
 
+// 大小网可以共用显示组别，但提交时必须恢复为所选项目配置的完整组别。
+export const getTrampolineAdminEventGroup = (competition, event, selectedGroup) =>
+  (event?.ageGroups || []).find(group => getAgeGroupDisplayName(competition, group)
+    === getAgeGroupDisplayName(competition, selectedGroup)) || '';
+
+export const getTrampolineAdminEvents = (competition, form, originalEvent = '') => {
+  const events = (competition?.events || []).filter(event =>
+    getTrampolineAdminEventGroup(competition, event, form.grade)
+    && (!event.genderRestriction || event.genderRestriction === 'both' || event.genderRestriction === form.gender));
+  if (originalEvent && form.event === originalEvent && !events.some(event => event.name === originalEvent)) {
+    const original = competition.events?.find(event => event.name === originalEvent) || { name: originalEvent };
+    return [{ ...original, legacy: true }, ...events];
+  }
+  return events;
+};
+
 export const getScheduleDisplayName = (competition, schedule) => {
   const name = schedule?.name || '';
   if (schedule?.rankingGroupId && schedule?.batchNumber) return `${name}（第${schedule.batchNumber}批 · 统一排名）`;

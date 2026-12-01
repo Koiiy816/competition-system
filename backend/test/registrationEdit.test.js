@@ -76,6 +76,44 @@ test('approved trampoline registration can change event without a wushu athlete 
   assert.equal(x.state.writes[0].update.$set.status, 'pending');
 }));
 
+const setupTrampolineAdmin = x => {
+  Object.assign(x.competition, require('../data/trampoline2026').buildTrampolineCompetition('admin'), { _id: 'match' });
+  Object.assign(x.row, { event: '小网U8组男子蹦床个人', ageGroup: '小网U8组', grade: '小网U8组', birthDate: new Date('2018-06-01') });
+  delete x.row.athleteNumber;
+  x.req.user.roles = ['admin'];
+  x.req.body = {};
+};
+
+for (const [label, body, message] of [
+  ['错误年龄项目', { event: '小网U7组男子蹦床个人' }, /出生日期/],
+  ['错误性别项目', { event: '小网U8组女子蹦床个人' }, /性别/],
+  ['互相矛盾的组别字段', { ageGroup: '小网U8组', grade: '小网U7组' }, /不一致/],
+  ['项目与出生日期冲突', { event: '小网U7组男子蹦床个人', ageGroup: '小网U7组', grade: '小网U7组' }, /出生日期/],
+  ['不存在的项目', { event: '不存在的项目' }, /不属于/]
+]) test(`管理员修改蹦床报名拒绝${label}，且不写入数据`, () => fixture(async x => {
+  setupTrampolineAdmin(x);
+  Object.assign(x.req.body, body);
+  const result = await x.invoke(controller.updateParticipant);
+  assert.equal(result.code, 400);
+  assert.match(result.body.message, message);
+  assert.equal(x.state.writes.length, 0);
+}));
+
+test('管理员修改蹦床报名将U8简写同步为项目配置的ageGroup与grade', () => fixture(async x => {
+  setupTrampolineAdmin(x);
+  const Lock = require('../models/TrampolineRegistrationLock');
+  x.stub(Lock, 'findOneAndUpdate', async () => ({}));
+  x.stub(Lock, 'deleteOne', async () => ({}));
+  x.stub(Participant, 'find', () => ({ select() { return this; }, lean: async () => [] }));
+  x.req.body = { event: '小网U8组男子蹦床个人', ageGroup: 'U8组', grade: 'U8组' };
+  const result = await x.invoke(controller.updateParticipant);
+  assert.equal(result.code, 200);
+  assert.equal(x.state.writes.length, 1);
+  assert.equal(x.state.writes[0].update.ageGroup, '小网U8组');
+  assert.equal(x.state.writes[0].update.grade, '小网U8组');
+  assert.equal(Object.hasOwn(x.state.writes[0].update, 'status'), false);
+}));
+
 const cases = [
   ['switch off', x => { x.state.enabled = false; }, 403],
   ['missing switch', x => { x.state.enabled = undefined; }, 403],

@@ -1,6 +1,16 @@
 const { getTrampolineBirthDateError } = require('./trampolineIdentity');
 const dateOnly = value => value ? new Date(value).toISOString().slice(0, 10) : '';
 
+// 列表兼容旧报名的简写和带性别前缀的组别，仅匹配当前项目已配置的组别。
+const getTrampolineRegistrationAgeGroup = (value, event) => {
+  const name = String(value || '').trim();
+  const label = text => String(text || '').trim().replace(/^(?:(?:混合集体|男子|女子|大网|小网)\s*)+/, '');
+  if (!/^(?:U\d+组|小学组|幼儿组)$/.test(label(name))) return name;
+  const category = name.match(/大网|小网/)?.[0];
+  return (event?.ageGroups || []).find(group => label(group) === label(name)
+    && (!category || !/大网|小网/.test(group) || group.includes(category))) || name;
+};
+
 const validateTrampolineRegistration = (competition, body) => {
   const event = competition.events?.find(item => item.name === String(body.event || '').trim());
   if (!event) return '所选比赛项目不属于本次比赛，请重新选择';
@@ -42,4 +52,4 @@ const normalizeTrampolineStaff = (staff, participants) => {
   return { leader: normalizeTrampolinePerson(staff?.leader, '领队'), coaches: normalizeTrampolineCoaches(staff?.coaches ?? []) };
 };
 
-module.exports = { validateTrampolineRegistration, normalizeTrampolineStaff, normalizeTrampolineCoaches };
+module.exports = { validateTrampolineRegistration, normalizeTrampolineStaff, normalizeTrampolineCoaches, getTrampolineRegistrationAgeGroup };

@@ -1,6 +1,7 @@
 const Participant = require('../models/Participant');
 const { resolveAthleteNumber } = require('../utils/athleteIdentity');
-const { validateTrampolineRegistration, normalizeTrampolineStaff } = require('../utils/trampolineRegistration');
+const { validateTrampolineRegistration, normalizeTrampolineStaff, getTrampolineRegistrationAgeGroup } = require('../utils/trampolineRegistration');
+const { getScheduleGender } = require('../utils/scheduleNaming');
 const { getTrampolineRegistrationKey, findTrampolineDuplicate, isTrampolineDuplicateError, getTrampolineBirthDateError, findTrampolineIdentityConflict } = require('../utils/trampolineIdentity');
 const { bindTrampolineIdentities } = require('../utils/trampolineIdentityBinding');
 const { getTrampolineQuotaPreview, getTrampolineUnitQuota, withTrampolineCoachQuota, withTrampolineUnitLocks, syncTrampolineCoachContacts, normalizeTrampolineUnit } = require('../utils/trampolineCoachQuota');
@@ -286,22 +287,26 @@ exports.getParticipants = async (req, res, next) => {
     // 支持按项目分组返回
     if (req.query.groupBy === 'event' || req.query.groupBy === 'school') {
       const competition = req.query.groupBy === 'event' && req.params.competitionId
-        ? await Competition.findById(req.params.competitionId).select('events.name events.isGroupEvent type sportType')
+        ? await Competition.findById(req.params.competitionId).select('events.name events.isGroupEvent events.ageGroups events.genderRestriction type sportType')
         : null;
       const groupEvents = new Set((competition?.events || []).filter(event => event.isGroupEvent).map(event => event.name));
       // 只有武术集体项目使用“队伍编号”拆分同一代表单位的多支队伍。
       // 其他项目继续沿用原分组方式，避免改变既有查看与导出结果。
       const splitWushuCollectiveTeams = getCompetitionSportType(competition) === SPORT_TYPES.WUSHU;
+      const isTrampoline = getCompetitionSportType(competition) === SPORT_TYPES.TRAMPOLINE;
       const groupsMap = {};
       // 把项目配置带到分组结果中；前端“类型”列不再误用报名载体 type。
       participants.map((participant) => {
         const row = typeof participant.toObject === 'function' ? participant.toObject() : participant;
-        return { ...row, isGroupEvent: groupEvents.has(row.event) };
+        return { ...row, isGroupEvent: groupEvents.has(isTrampoline ? row.event?.trim() : row.event) };
       }).forEach(p => {
         let eventName = (p.event && p.event.trim()) ? p.event : '未分类项目';
         let ageGroup = (p.ageGroup && p.ageGroup.trim()) ? p.ageGroup : (p.grade && p.grade.trim() ? p.grade : '');
         let schoolName = (p.schoolName && p.schoolName.trim()) ? p.schoolName : '未知单位';
         const groupTeam = (p.groupTeam && p.groupTeam.trim()) ? p.groupTeam.trim() : '';
+        if (isTrampoline) eventName = eventName.trim();
+        const trampolineEvent = isTrampoline ? competition.events?.find(event => event.name === eventName) : null;
+        if (isTrampoline) ageGroup = getTrampolineRegistrationAgeGroup(ageGroup, trampolineEvent);
         
         // 如果原本报名的项目名里写了“集体混合”，把它统一规范化为“集体项目”
         if (eventName.includes('集体混合')) {
@@ -352,8 +357,10 @@ exports.getParticipants = async (req, res, next) => {
           } else {
              // 2. 如果是普通个人项目，按“项目 + 年龄组别 + 性别”归类
              let genderStr = '';
-             if (p.gender === 'male' || p.gender === '男') genderStr = '男子';
-             if (p.gender === 'female' || p.gender === '女') genderStr = '女子';
+             const gender = isTrampoline
+               ? getScheduleGender({ eventName, eventConfig: trampolineEvent, participantGender: p.gender }) : p.gender;
+             if (gender === 'male' || gender === '男') genderStr = '男子';
+             if (gender === 'female' || gender === '女') genderStr = '女子';
              
              const isMixed = eventName.includes('男女混合') || ageGroup.includes('男女混合');
              
@@ -1206,6 +1213,25 @@ exports.updateParticipant = async (req, res, next) => {
     }
     if (isOrganization && !isPrivileged && participant.status !== 'pending') {
       return res.status(400).json({ success: false, message: '报名审核后不能自行修改，请联系赛事管理员处理' });
+    }
+
+    // 管理员也必须遵守蹦床项目、性别与出生日期规则，校验先于身份绑定等写操作。
+    if (isPrivileged && !participant.isVirtualTeam) {
+      const competition = await Competition.findById(participant.competition);
+      if (getCompetitionSportType(competition) === SPORT_TYPES.TRAMPOLINE) {
+        const data = { ...participant.toObject(), ...req.body };
+        const event = competition.events?.find(event => event.name === String(data.event || '').trim());
+        const submittedGroup = Object.hasOwn(req.body, 'ageGroup') ? req.body.ageGroup
+          : Object.hasOwn(req.body, 'grade') ? req.body.grade : data.ageGroup || data.grade;
+        const ageGroup = getTrampolineRegistrationAgeGroup(submittedGroup, event);
+        if (Object.hasOwn(req.body, 'ageGroup') && Object.hasOwn(req.body, 'grade')
+          && ageGroup !== getTrampolineRegistrationAgeGroup(req.body.grade, event)) {
+          return res.status(400).json({ success: false, message: '年龄组别字段不一致，请重新选择项目与组别' });
+        }
+        const registrationError = validateTrampolineRegistration(competition, { ...data, ageGroup, grade: ageGroup });
+        if (registrationError) return res.status(400).json({ success: false, message: registrationError });
+        Object.assign(req.body, { event: event.name, ageGroup, grade: ageGroup });
+      }
     }
 
     // 身份关联只能由管理员明确选择；单位修改不能更换编号。

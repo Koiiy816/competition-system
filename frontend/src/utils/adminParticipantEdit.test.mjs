@@ -7,6 +7,7 @@ import React from 'react';
 import { transformWithEsbuild } from 'vite';
 
 const filename = fileURLToPath(new URL('../components/participants/AddParticipantModal.jsx', import.meta.url));
+const { buildTrampolineCompetition } = createRequire(import.meta.url)('../../../backend/data/trampoline2026');
 const transformed = await transformWithEsbuild(fs.readFileSync(filename, 'utf8'), filename, { loader: 'jsx', format: 'cjs' });
 const effects = [];
 let states = [];
@@ -119,7 +120,7 @@ test('new collective registrations still require a team number', async () => {
 test('管理员编辑蹦床报名使用简洁组别与项目名称，并隐藏队伍编号', async () => {
   const previous = testCompetition;
   try {
-    testCompetition = { sportType: 'trampoline', events: [{ name: '小网幼儿组蹦床操', category: '小网', ageGroups: ['小网幼儿组'], isGroupEvent: true }] };
+    testCompetition = buildTrampolineCompetition('test');
     states = [];
     const props = { open: true, competitionId: 'competition', editData: {
       _id: 'entry', event: '小网幼儿组蹦床操', grade: '小网幼儿组', gender: 'male', name: '选手'
@@ -136,11 +137,11 @@ test('管理员编辑蹦床报名使用简洁组别与项目名称，并隐藏�
 test('蹦床编辑显示全部教练，可修改第二名并将完整名单提交', async () => {
   const previous = testCompetition;
   try {
-    testCompetition = { sportType: 'trampoline', events: [{ name: '大网U8组蹦床个人', ageGroups: ['大网U8组'] }] };
+    testCompetition = buildTrampolineCompetition('test');
     states = []; updates.length = 0;
     const coaches = [{ name: '教练甲', phone: '123' }, { name: '教练乙', phone: '456' }];
     const props = { open: true, competitionId: 'competition', onSuccess: () => {}, editData: {
-      _id: 'entry', name: '选手', schoolName: '测试单位', event: '大网U8组蹦床个人', grade: '大网U8组', gender: 'male',
+      _id: 'entry', name: '选手', schoolName: '测试单位', event: '大网U8组蹦床个人', grade: '大网U8组', gender: 'male', birthDate: '2018-06-01',
       coach: '教练甲', coachPhone: '123', additionalInfo: { trampolineStaff: { coaches } }
     } };
     render(props); await effects[0]();
@@ -167,10 +168,10 @@ test('蹦床编辑显示全部教练，可修改第二名并将完整名单提�
 test('蹦床编辑可以删除任意教练并清空全部，空白资料不强制填写', async () => {
   const previous = testCompetition;
   try {
-    testCompetition = { sportType: 'trampoline', events: [{ name: '大网U8组蹦床个人', ageGroups: ['大网U8组'] }] };
+    testCompetition = buildTrampolineCompetition('test');
     states = []; updates.length = 0;
     const props = { open: true, competitionId: 'competition', onSuccess: () => {}, editData: {
-      _id: 'entry', name: '选手', schoolName: '测试单位', event: '大网U8组蹦床个人', grade: '大网U8组', gender: 'male',
+      _id: 'entry', name: '选手', schoolName: '测试单位', event: '大网U8组蹦床个人', grade: '大网U8组', gender: 'male', birthDate: '2018-06-01',
       coach: '甲', coachPhone: '123', additionalInfo: { trampolineStaff: { coaches: [{ name: '甲', phone: '123' }, { name: '乙', phone: '456' }] } }
     } };
     render(props); await effects[0]();
@@ -186,5 +187,57 @@ test('蹦床编辑可以删除任意教练并清空全部，空白资料不强�
     nodes.find(e => e.props.onReady).props.onReady(true);
     await elements(render(props)).find(e => e.props.children === '保存修改').props.onClick();
     assert.deepEqual(updates[0][2].trampolineCoaches, []);
+  } finally { testCompetition = previous; }
+});
+
+test('蹦床编辑的原U7项目与当前U8选项明确区分，重复显示的U8组只保留一项', async () => {
+  const previous = testCompetition;
+  try {
+    testCompetition = buildTrampolineCompetition('test');
+    states = []; updates.length = 0;
+    const props = { open: true, competitionId: 'competition', onSuccess: () => {}, editData: {
+      _id: 'entry', name: '选手', schoolName: '测试单位', event: '小网U7组男子蹦床个人', grade: '小网U8组', gender: 'male', birthDate: '2018-06-01'
+    } };
+    render(props); await effects[0]();
+    let nodes = elements(render(props));
+    const options = elements(nodes.find(e => e.props.name === 'event').props.children).filter(e => e.props.value);
+    assert.equal(options.filter(e => e.props.children?.[0] === '小网男子个人' && !e.props.children[1]).length, 1);
+    const legacy = options.find(e => e.props.value === props.editData.event);
+    assert.match(legacy.props.children[1], /原报名：U7组/);
+    assert.equal(legacy.props.disabled, true);
+    const groups = elements(nodes.find(e => e.props.name === 'grade').props.children).map(e => e.props.children);
+    assert.equal(groups.filter(label => label === 'U8组').length, 1);
+    nodes.find(e => e.props.onReady).props.onReady(true);
+    await elements(render(props)).find(e => e.props.children === '保存修改').props.onClick();
+    assert.equal(updates.length, 0, 'an incompatible original event cannot be saved');
+    nodes = elements(render(props));
+    assert.ok(nodes.some(e => typeof e.props.children === 'string' && e.props.children.includes('项目与当前')));
+  } finally { testCompetition = previous; }
+});
+
+test('同为U8时切换大小网提交所选项目的完整组别，切换组别或性别清空旧项目', async () => {
+  const previous = testCompetition;
+  try {
+    testCompetition = buildTrampolineCompetition('test');
+    states = []; updates.length = 0;
+    const props = { open: true, competitionId: 'competition', onSuccess: () => {}, editData: {
+      _id: 'entry', name: '选手', schoolName: '测试单位', event: '大网U8组蹦床个人', grade: '大网U8组', gender: 'male', birthDate: '2018-06-01'
+    } };
+    render(props); await effects[0]();
+    let nodes = elements(render(props));
+    nodes.find(e => e.props.name === 'event').props.onChange({ target: { name: 'event', value: '小网U8组男子蹦床个人' } });
+    nodes = elements(render(props));
+    assert.equal(nodes.find(e => e.props.name === 'grade').props.value, '小网U8组');
+    nodes.find(e => e.props.onReady).props.onReady(true);
+    await elements(render(props)).find(e => e.props.children === '保存修改').props.onClick();
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0][2].event, '小网U8组男子蹦床个人');
+    assert.equal(updates[0][2].ageGroup, '小网U8组');
+    assert.equal(updates[0][2].grade, '小网U8组');
+    for (const [name, value] of [['gender', 'female'], ['grade', '小网U7组']]) {
+      nodes = elements(render(props));
+      nodes.find(e => e.props.name === name).props.onChange({ target: { name, value } });
+      assert.equal(elements(render(props)).find(e => e.props.name === 'event').props.value, '');
+    }
   } finally { testCompetition = previous; }
 });
