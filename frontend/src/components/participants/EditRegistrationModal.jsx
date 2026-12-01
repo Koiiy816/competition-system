@@ -5,6 +5,7 @@ import participantService from '../../services/participantService';
 import { getSportType } from '../../utils/competitionType';
 import RenameTrampolineUnitDialog from './RenameTrampolineUnitDialog';
 import { getTrampolineParticipantCoaches, getFilledTrampolineCoaches, validateTrampolineStaff } from '../../utils/trampolineStaff';
+import { getTrampolineEvents, getAgeGroupDisplayName } from '../../utils/trampolineRegistration';
 
 export default function EditRegistrationModal({ participant, onClose, onSuccess }) {
   const [competition, setCompetition] = useState(null);
@@ -31,6 +32,8 @@ export default function EditRegistrationModal({ participant, onClose, onSuccess 
   const event = competition?.events?.find(item => item.name === form?.event);
   const needsAthleteNumber = getSportType(competition) === 'wushu';
   const isTrampoline = getSportType(competition) === 'trampoline';
+  const availableEvents = isTrampoline ? getTrampolineEvents(competition, String(participant?.birthDate || '').slice(0, 10), participant?.gender)
+    : competition?.events || [];
   const save = async () => {
     if (isTrampoline) {
       const coachError = validateTrampolineStaff({ coaches }, 1);
@@ -53,10 +56,12 @@ export default function EditRegistrationModal({ participant, onClose, onSuccess 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {!competition && !error && <CircularProgress />}
       {competition && form && <>
-        <TextField select fullWidth label="参赛项目" margin="normal" value={form.event} disabled={saving} onChange={e => setForm({ ...form, event: e.target.value, eventDetail: '', groupTeam: '' })}>
-          {(competition.events || []).map(item => <MenuItem key={item.name} value={item.name}>{item.displayName || item.name}</MenuItem>)}
+        <TextField select fullWidth label="参赛项目" margin="normal" value={form.event} disabled={saving} onChange={e => setForm({ ...form, event: e.target.value,
+          ...(isTrampoline ? { ageGroup: availableEvents.find(item => item.name === e.target.value)?.matchedGroup || form.ageGroup } : {}), eventDetail: '', groupTeam: '' })}>
+          {form.event && !availableEvents.some(item => item.name === form.event) && <MenuItem value={form.event} disabled>{form.event}（原报名，请重新选择）</MenuItem>}
+          {availableEvents.map(item => <MenuItem key={item.name} value={item.name}>{item.displayName || item.name}{isTrampoline ? `（${getAgeGroupDisplayName(competition, item.matchedGroup)}）` : ''}</MenuItem>)}
         </TextField>
-        <TextField fullWidth label="年龄组别" margin="normal" value={form.ageGroup} disabled helperText="组别不可自行修改，如需更正请联系管理员" />
+        <TextField fullWidth label="年龄组别" margin="normal" value={isTrampoline ? getAgeGroupDisplayName(competition, form.ageGroup) : form.ageGroup} disabled helperText={isTrampoline ? '更换项目后按该项目和出生日期同步组别' : '组别不可自行修改，如需更正请联系管理员'} />
         <TextField fullWidth required label="代表单位 / 学校" margin="normal" value={form.schoolName} disabled={saving} inputProps={{ maxLength: 100 }} helperText={getSportType(competition) === 'trampoline' ? '此处保存仅修改当前报名；本账号统一改名请使用下方入口' : '请统一填写本次报名使用的代表单位名称'} onChange={e => setForm({ ...form, schoolName: e.target.value })} />
         {getSportType(competition) === 'trampoline' && <Button size="small" disabled={saving} onClick={() => setRenameUnitOpen(true)}>整个单位统一更名</Button>}
         <TextField fullWidth label="领队" margin="normal" value={form.teamLeader} disabled={saving} inputProps={{ maxLength: 50 }} onChange={e => setForm({ ...form, teamLeader: e.target.value })} />

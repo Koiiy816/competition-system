@@ -7,8 +7,9 @@ test('真实HTTP：全部赛区项目状态查询支持结束和恢复，成绩�
   const Schedule = require('../../models/Schedule');
   const Competition = require('../../models/Competition');
   try {
+    const { _id, id, __v, ...competitionFields } = fixture.competition.toObject();
     for (const [sportType, type] of [['wushu', '武术'], ['diving', '跳水'], ['trampoline', '蹦床']]) {
-      const competition = await Competition.create({ ...fixture.competition.toObject(), _id: undefined, sportType, type, name: `${type}状态灯测试` });
+      const competition = await Competition.create({ ...competitionFields, sportType, type, name: `${type}状态灯测试` });
       const schedule = await Schedule.create({ competition: competition.id, name: '测试项目', status: 'ongoing', court: '第一场地',
         location: '测试场馆', startTime: new Date(), endTime: new Date() });
       const base = `/competitions/${competition.id}`;

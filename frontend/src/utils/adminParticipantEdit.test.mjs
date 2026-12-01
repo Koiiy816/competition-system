@@ -190,7 +190,7 @@ test('蹦床编辑可以删除任意教练并清空全部，空白资料不强�
   } finally { testCompetition = previous; }
 });
 
-test('蹦床编辑的原U7项目与当前U8选项明确区分，重复显示的U8组只保留一项', async () => {
+test('蹦床编辑回显以原项目的组别为准，保存仍严格校验出生日期', async () => {
   const previous = testCompetition;
   try {
     testCompetition = buildTrampolineCompetition('test');
@@ -202,16 +202,14 @@ test('蹦床编辑的原U7项目与当前U8选项明确区分，重复显示的U
     let nodes = elements(render(props));
     const options = elements(nodes.find(e => e.props.name === 'event').props.children).filter(e => e.props.value);
     assert.equal(options.filter(e => e.props.children?.[0] === '小网男子个人' && !e.props.children[1]).length, 1);
-    const legacy = options.find(e => e.props.value === props.editData.event);
-    assert.match(legacy.props.children[1], /原报名：U7组/);
-    assert.equal(legacy.props.disabled, true);
+    assert.equal(nodes.find(e => e.props.name === 'grade').props.value, '小网U7组');
     const groups = elements(nodes.find(e => e.props.name === 'grade').props.children).map(e => e.props.children);
     assert.equal(groups.filter(label => label === 'U8组').length, 1);
     nodes.find(e => e.props.onReady).props.onReady(true);
     await elements(render(props)).find(e => e.props.children === '保存修改').props.onClick();
     assert.equal(updates.length, 0, 'an incompatible original event cannot be saved');
     nodes = elements(render(props));
-    assert.ok(nodes.some(e => typeof e.props.children === 'string' && e.props.children.includes('项目与当前')));
+    assert.ok(nodes.some(e => typeof e.props.children === 'string' && e.props.children.includes('出生日期不符合')));
   } finally { testCompetition = previous; }
 });
 

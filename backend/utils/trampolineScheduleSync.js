@@ -2,13 +2,14 @@ const Schedule = require('../models/Schedule');
 const Participant = require('../models/Participant');
 const { formatScheduleName, getScheduleGender } = require('./scheduleNaming');
 const { applyTrampolineJudgeCount } = require('./trampolineScoring');
+const { resolveTrampolineRegistration } = require('./trampolineRegistration');
 
 // 使用项目类型、组别和性别匹配，兼容旧标题中重复出现大小网和组别的情况。
 function scheduleKey(schedule) {
   const name = String(schedule.name || '');
   const group = name.match(/U\d+组|小学组|幼儿组/)?.[0];
   const kind = name.includes('蹦床操') ? 'routine' : name.includes('小网') ? 'small' : name.includes('大网') ? 'large' : '';
-  const gender = kind === 'routine' ? 'mixed' : getScheduleGender({
+  const gender = kind === 'routine' || kind === 'large' ? 'mixed' : getScheduleGender({
     eventName: name,
     participantGender: schedule.participants?.find(p => p.gender)?.gender
   });
@@ -42,7 +43,7 @@ async function syncTrampolineSchedules(competition, schedules, participants) {
   for (const participant of participants) {
     if (scheduledIds.has(String(participant._id))) continue;
     const event = competition.events.find(e => e.name === participant.event);
-    const ageGroup = participant.ageGroup || participant.grade;
+    const ageGroup = resolveTrampolineRegistration(competition, participant)?.ageGroup || participant.ageGroup || participant.grade;
     if (!event?.ageGroups?.includes(ageGroup)) { unmatchedCount++; continue; }
     const gender = event.isGroupEvent ? 'mixed' : getScheduleGender({ eventName: event.name, eventConfig: event, participantGender: participant.gender });
     const name = formatScheduleName({ ageGroup, eventName: event.name, eventConfig: event, gender });

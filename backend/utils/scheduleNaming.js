@@ -16,6 +16,8 @@ function getScheduleGender({ eventName, eventConfig, participantGender } = {}) {
   if (MIXED_PATTERN.test(event)) return 'mixed';
   if (eventConfig?.genderRestriction === 'male' || MALE_PATTERN.test(event)) return 'male';
   if (eventConfig?.genderRestriction === 'female' || FEMALE_PATTERN.test(event)) return 'female';
+  // 大网规程只分年龄，不分男/女子；小网仍由男/女子项目分别编排。
+  if (eventConfig?.category === '大网' && eventConfig.genderRestriction === 'both') return 'mixed';
   return normalizeParticipantGender(participantGender);
 }
 

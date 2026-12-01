@@ -1,4 +1,6 @@
 const { getScheduleGender } = require('./scheduleNaming');
+const { getCompetitionSportType, SPORT_TYPES } = require('./competitionType');
+const { resolveTrampolineRegistration } = require('./trampolineRegistration');
 
 // Preview and generation must resolve the same project, age group and gender.
 function getParticipantScheduleGroup(participant, competition) {
@@ -7,7 +9,8 @@ function getParticipantScheduleGroup(participant, competition) {
   const eventConfig = competition.events?.find(event => event.name === originalEvent)
     || competition.events?.find(event => event.name === sourceEvent);
   const event = String(participant.manualEventGroup || '').trim() || sourceEvent;
-  const age = participant.ageGroup || participant.grade || '未知组别';
+  const age = (getCompetitionSportType(competition) === SPORT_TYPES.TRAMPOLINE
+    ? resolveTrampolineRegistration(competition, participant)?.ageGroup : '') || participant.ageGroup || participant.grade || '未知组别';
   const isGroup = Boolean(eventConfig?.isGroupEvent || sourceEvent.includes('集体') || age.includes('集体'));
   const restrictedGender = ['male', 'female'].includes(eventConfig?.genderRestriction);
   const forceMixed = !restrictedGender && ((eventConfig?.isGroupEvent && eventConfig.genderRestriction === 'both')

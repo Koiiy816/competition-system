@@ -87,7 +87,6 @@ const setupTrampolineAdmin = x => {
 for (const [label, body, message] of [
   ['错误年龄项目', { event: '小网U7组男子蹦床个人' }, /出生日期/],
   ['错误性别项目', { event: '小网U8组女子蹦床个人' }, /性别/],
-  ['互相矛盾的组别字段', { ageGroup: '小网U8组', grade: '小网U7组' }, /不一致/],
   ['项目与出生日期冲突', { event: '小网U7组男子蹦床个人', ageGroup: '小网U7组', grade: '小网U7组' }, /出生日期/],
   ['不存在的项目', { event: '不存在的项目' }, /不属于/]
 ]) test(`管理员修改蹦床报名拒绝${label}，且不写入数据`, () => fixture(async x => {
@@ -99,19 +98,41 @@ for (const [label, body, message] of [
   assert.equal(x.state.writes.length, 0);
 }));
 
-test('管理员修改蹦床报名将U8简写同步为项目配置的ageGroup与grade', () => fixture(async x => {
+test('管理员改项目以目标项目组别同步ageGroup、grade、类别及清理旧人工分组', () => fixture(async x => {
   setupTrampolineAdmin(x);
+  Object.assign(x.row, { event: '大网U8组蹦床个人', ageGroup: '大网U8组', grade: '大网U8组', manualEventGroup: '旧人工分组', groupTeam: '旧队号' });
   const Lock = require('../models/TrampolineRegistrationLock');
   x.stub(Lock, 'findOneAndUpdate', async () => ({}));
   x.stub(Lock, 'deleteOne', async () => ({}));
   x.stub(Participant, 'find', () => ({ select() { return this; }, lean: async () => [] }));
-  x.req.body = { event: '小网U8组男子蹦床个人', ageGroup: 'U8组', grade: 'U8组' };
+  x.req.body = { event: '小网U8组男子蹦床个人', ageGroup: '大网U8组', grade: '小网U7组', manualEventGroup: '旧人工分组' };
   const result = await x.invoke(controller.updateParticipant);
   assert.equal(result.code, 200);
   assert.equal(x.state.writes.length, 1);
   assert.equal(x.state.writes[0].update.ageGroup, '小网U8组');
   assert.equal(x.state.writes[0].update.grade, '小网U8组');
+  assert.equal(x.state.writes[0].update.category, '小网');
+  assert.equal(x.state.writes[0].update.groupTeam, '');
+  assert.equal(x.state.writes[0].update.manualEventGroup, '');
   assert.equal(Object.hasOwn(x.state.writes[0].update, 'status'), false);
+}));
+
+test('单位更换大小网项目按生日同步目标组别，不保留原项目年龄字段', () => fixture(async x => {
+  const Lock = require('../models/TrampolineRegistrationLock');
+  x.stub(Lock, 'findOneAndUpdate', async () => ({}));
+  x.stub(Lock, 'deleteOne', async () => ({}));
+  x.stub(Participant, 'find', () => ({ select() { return this; }, lean: async () => [] }));
+  Object.assign(x.competition, require('../data/trampoline2026').buildTrampolineCompetition('admin'), { _id: 'match' });
+  Object.assign(x.row, { event: '大网U8组蹦床个人', ageGroup: '大网U8组', grade: '大网U8组', birthDate: new Date('2019-06-01') });
+  delete x.row.athleteNumber;
+  delete x.req.body.athleteNumber;
+  x.req.body.event = '小网U7组男子蹦床个人';
+  x.req.body.ageGroup = '小网U7组';
+  const result = await x.invoke();
+  assert.equal(result.code, 200);
+  assert.equal(x.state.writes[0].update.$set.event, x.req.body.event);
+  assert.equal(x.state.writes[0].update.$set.ageGroup, '小网U7组');
+  assert.equal(x.state.writes[0].update.$set.grade, '小网U7组');
 }));
 
 const cases = [

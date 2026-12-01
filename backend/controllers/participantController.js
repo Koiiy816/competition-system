@@ -1,6 +1,6 @@
 const Participant = require('../models/Participant');
 const { resolveAthleteNumber } = require('../utils/athleteIdentity');
-const { validateTrampolineRegistration, normalizeTrampolineStaff, getTrampolineRegistrationAgeGroup } = require('../utils/trampolineRegistration');
+const { validateTrampolineRegistration, normalizeTrampolineStaff, resolveTrampolineRegistration } = require('../utils/trampolineRegistration');
 const { getScheduleGender } = require('../utils/scheduleNaming');
 const { getTrampolineRegistrationKey, findTrampolineDuplicate, isTrampolineDuplicateError, getTrampolineBirthDateError, findTrampolineIdentityConflict } = require('../utils/trampolineIdentity');
 const { bindTrampolineIdentities } = require('../utils/trampolineIdentityBinding');
@@ -287,7 +287,7 @@ exports.getParticipants = async (req, res, next) => {
     // 支持按项目分组返回
     if (req.query.groupBy === 'event' || req.query.groupBy === 'school') {
       const competition = req.query.groupBy === 'event' && req.params.competitionId
-        ? await Competition.findById(req.params.competitionId).select('events.name events.isGroupEvent events.ageGroups events.genderRestriction type sportType')
+        ? await Competition.findById(req.params.competitionId).select('events.name events.category events.isGroupEvent events.ageGroups events.genderRestriction type sportType')
         : null;
       const groupEvents = new Set((competition?.events || []).filter(event => event.isGroupEvent).map(event => event.name));
       // 只有武术集体项目使用“队伍编号”拆分同一代表单位的多支队伍。
@@ -306,7 +306,9 @@ exports.getParticipants = async (req, res, next) => {
         const groupTeam = (p.groupTeam && p.groupTeam.trim()) ? p.groupTeam.trim() : '';
         if (isTrampoline) eventName = eventName.trim();
         const trampolineEvent = isTrampoline ? competition.events?.find(event => event.name === eventName) : null;
-        if (isTrampoline) ageGroup = getTrampolineRegistrationAgeGroup(ageGroup, trampolineEvent);
+        if (isTrampoline) {
+          ageGroup = resolveTrampolineRegistration(competition, p)?.ageGroup || ageGroup;
+        }
         
         // 如果原本报名的项目名里写了“集体混合”，把它统一规范化为“集体项目”
         if (eventName.includes('集体混合')) {
@@ -788,8 +790,13 @@ exports.updateRegistrationContent = async (req, res, next) => {
     const eventName = req.body.event.trim();
     const event = competition.events.find(item => item.name === eventName);
     if (!event) return fail(400, '所选比赛项目不属于本次比赛');
-    const ageGroup = req.body.ageGroup.trim();
-    if (ageGroup !== normalizeRuleValue(participant.ageGroup || participant.grade)) return fail(400, '参赛单位不能修改组别，如需更正请联系管理员');
+    const storedGroup = normalizeRuleValue(participant.ageGroup || participant.grade);
+    const requestedGroup = req.body.ageGroup.trim();
+    const assigned = sportType === SPORT_TYPES.TRAMPOLINE ? resolveTrampolineRegistration(competition, participant.toObject(), { event: eventName }) : null;
+    const ageGroup = assigned?.ageGroup || requestedGroup;
+    if (sportType === SPORT_TYPES.TRAMPOLINE
+      ? ![storedGroup, ageGroup].includes(requestedGroup)
+      : ageGroup !== storedGroup) return fail(400, '参赛单位不能修改组别，如需更正请联系管理员');
     if (competition.ageGroups?.length && !competition.ageGroups.some(group => normalizeRuleValue(group) === ageGroup)) return fail(400, '请选择本赛事的年龄组别');
     const schoolName = String(req.body.schoolName ?? participant.schoolName ?? '').trim();
     if (!schoolName) return fail(400, '请填写代表单位 / 学校');
@@ -825,6 +832,7 @@ exports.updateRegistrationContent = async (req, res, next) => {
     ]);
     if (scheduled || result || virtualTeam) return fail(409, '报名已关联赛程、成绩或集体队伍，请联系管理员');
     let changes = { event: eventName, groupTeam, schoolName, ...contacts,
+      ...(sportType === SPORT_TYPES.TRAMPOLINE ? { ageGroup, grade: ageGroup } : {}),
       ...(sportType === SPORT_TYPES.TRAMPOLINE ? { trampolineRegistrationKey: getTrampolineRegistrationKey(competition._id, trampolineData) } : {}),
       category: event.category || '', manualEventGroup: '', status: 'pending',
       additionalInfo: { ...participant.additionalInfo, eventDetail: detail, eventDetailLabel: event.registrationDetail?.label || '' },
@@ -1220,17 +1228,20 @@ exports.updateParticipant = async (req, res, next) => {
       const competition = await Competition.findById(participant.competition);
       if (getCompetitionSportType(competition) === SPORT_TYPES.TRAMPOLINE) {
         const data = { ...participant.toObject(), ...req.body };
-        const event = competition.events?.find(event => event.name === String(data.event || '').trim());
-        const submittedGroup = Object.hasOwn(req.body, 'ageGroup') ? req.body.ageGroup
-          : Object.hasOwn(req.body, 'grade') ? req.body.grade : data.ageGroup || data.grade;
-        const ageGroup = getTrampolineRegistrationAgeGroup(submittedGroup, event);
-        if (Object.hasOwn(req.body, 'ageGroup') && Object.hasOwn(req.body, 'grade')
-          && ageGroup !== getTrampolineRegistrationAgeGroup(req.body.grade, event)) {
-          return res.status(400).json({ success: false, message: '年龄组别字段不一致，请重新选择项目与组别' });
-        }
-        const registrationError = validateTrampolineRegistration(competition, { ...data, ageGroup, grade: ageGroup });
+        const resolved = resolveTrampolineRegistration(competition, participant.toObject(), req.body);
+        const registrationError = validateTrampolineRegistration(competition, { ...data, ...resolved });
         if (registrationError) return res.status(400).json({ success: false, message: registrationError });
-        Object.assign(req.body, { event: event.name, ageGroup, grade: ageGroup });
+        const groupingChanged = ['event', 'ageGroup', 'grade', 'gender', 'schoolName', 'groupTeam', 'manualEventGroup']
+          .some(field => String(({ ...req.body, ...resolved })[field] ?? participant[field] ?? '') !== String(participant[field] ?? ''));
+        if (groupingChanged) {
+          const [scheduled, scored, inTeam] = await Promise.all([
+            require('../models/Schedule').exists({ competition: participant.competition, participants: participant._id }),
+            require('../models/Result').exists({ competition: participant.competition, participant: participant._id }),
+            Participant.exists({ competition: participant.competition, isVirtualTeam: true, teamMembers: participant._id })
+          ]);
+          if (scheduled || scored || inTeam) return res.status(409).json({ success: false, message: '报名已关联赛程、成绩或集体队伍，请先调整相关赛程后再修改项目组别' });
+        }
+        Object.assign(req.body, resolved);
       }
     }
 

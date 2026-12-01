@@ -143,7 +143,10 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
                 event: editData.event || '',
                 groupTeam: editData.groupTeam || '',
                 manualEventGroup: editData.manualEventGroup || '',
-                grade: isTrampolineCompetition(res.data) ? editData.ageGroup || editData.grade || '' : editData.grade || editData.ageGroup || '',
+                grade: isTrampolineCompetition(res.data)
+                  ? res.data.events?.find(event => event.name === editData.event)?.ageGroups?.length === 1
+                    ? res.data.events.find(event => event.name === editData.event).ageGroups[0] : editData.ageGroup || editData.grade || ''
+                  : editData.grade || editData.ageGroup || '',
                 gender: editData.gender || '',
                 idCard: editData.idCard || '',
                 birthDate: editData.birthDate ? new Date(editData.birthDate).toISOString().split('T')[0] : '',
@@ -237,7 +240,7 @@ const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData
         grade: getTrampolineAdminEventGroup(competition, competition.events?.find(event => event.name === val), prev.grade) || prev.grade
       } : {}),
       // 切换比赛项目时不把上一项目的队伍编号带到新项目。
-      ...(name === 'event' && val !== prev.event ? { groupTeam: '' } : {})
+      ...(name === 'event' && val !== prev.event ? { groupTeam: '', manualEventGroup: '' } : {})
     }));
     
     if (errors[name]) {
