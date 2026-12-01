@@ -1,6 +1,33 @@
 const { getTrampolineBirthDateError } = require('./trampolineIdentity');
 const dateOnly = value => value ? new Date(value).toISOString().slice(0, 10) : '';
 
+// 列表兼容旧报名的简写和带性别前缀的组别，仅匹配当前项目已配置的组别。
+const getTrampolineRegistrationAgeGroup = (value, event, { forDisplay = false } = {}) => {
+  const name = String(value || '').trim();
+  const label = text => String(text || '').trim().replace(/^(?:(?:混合集体|男子|女子|大网|小网)\s*)+/, '');
+  if (!/^(?:U\d+组|小学组|幼儿组)$/.test(label(name))) return name;
+  const category = name.match(/大网|小网/)?.[0];
+  return (event?.ageGroups || []).find(group => label(group) === label(name)
+    && (forDisplay || !category || !/大网|小网/.test(group) || group.includes(category))) || name;
+};
+
+// 项目已限定唯一组别时，编辑后的项目是归属依据，不能继续沿用上一项目的grade。
+const resolveTrampolineRegistration = (competition, row, changes = {}) => {
+  const eventName = String(changes.event ?? row.event ?? '').trim();
+  const event = competition.events?.find(item => item.name === eventName);
+  if (!event) return null;
+  const suppliedGroup = changes.ageGroup ?? changes.grade ?? row.ageGroup ?? row.grade ?? '';
+  const ageGroup = event.ageGroups?.length === 1 ? event.ageGroups[0]
+    : getTrampolineRegistrationAgeGroup(suppliedGroup, event, { forDisplay: true });
+  const eventChanged = event.name !== String(row.event || '').trim();
+  return {
+    event: event.name, ageGroup, grade: ageGroup, category: event.category || '',
+    groupTeam: event.isGroupEvent ? String(changes.groupTeam ?? (eventChanged ? '' : row.groupTeam) ?? '').trim() : '',
+    ...(eventChanged && (!Object.hasOwn(changes, 'manualEventGroup') || changes.manualEventGroup === row.manualEventGroup)
+      ? { manualEventGroup: '' } : {})
+  };
+};
+
 const validateTrampolineRegistration = (competition, body) => {
   const event = competition.events?.find(item => item.name === String(body.event || '').trim());
   if (!event) return '所选比赛项目不属于本次比赛，请重新选择';
@@ -42,4 +69,4 @@ const normalizeTrampolineStaff = (staff, participants) => {
   return { leader: normalizeTrampolinePerson(staff?.leader, '领队'), coaches: normalizeTrampolineCoaches(staff?.coaches ?? []) };
 };
 
-module.exports = { validateTrampolineRegistration, normalizeTrampolineStaff, normalizeTrampolineCoaches };
+module.exports = { validateTrampolineRegistration, normalizeTrampolineStaff, normalizeTrampolineCoaches, getTrampolineRegistrationAgeGroup, resolveTrampolineRegistration };

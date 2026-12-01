@@ -2,11 +2,30 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Competition = require('../models/Competition');
 const { buildTrampolineCompetition } = require('../data/trampoline2026');
-const { validateTrampolineRegistration } = require('../utils/trampolineRegistration');
+const { validateTrampolineRegistration, getTrampolineRegistrationAgeGroup } = require('../utils/trampolineRegistration');
 const { canUserAccessCompetitionType } = require('../utils/competitionType');
 const competition = buildTrampolineCompetition('507f1f77bcf86cd799439011');
 const body = (event, birthDate, extra = {}) => ({ event: event.name, ageGroup: event.ageGroups[0], birthDate,
   type: 'individual', gender: event.genderRestriction === 'female' ? 'female' : 'male', schoolName: '测试俱乐部', ...extra });
+
+test('报名列表兼容简写及性别前缀，但不把不匹配的组别归入当前项目', () => {
+  const event = competition.events.find(item => item.name === '小网U8组女子蹦床个人');
+  for (const name of ['U8组', ' 小网U8组 ', '女子小网U8组', '女子U8组']) {
+    assert.equal(getTrampolineRegistrationAgeGroup(name, event), '小网U8组');
+  }
+  for (const name of ['大网U8组', '小网U7组', '小学组', '自定义组', '']) {
+    assert.equal(getTrampolineRegistrationAgeGroup(name, event), name);
+  }
+  assert.equal(getTrampolineRegistrationAgeGroup('U8组', undefined), 'U8组');
+});
+
+test('历史大小网前缀冲突仅在列表归组时兼容，保存校验仍拒绝错误类别与年龄', () => {
+  const event = competition.events.find(item => item.name === '小网U8组女子蹦床个人');
+  assert.equal(getTrampolineRegistrationAgeGroup('大网U8组', event, { forDisplay: true }), '小网U8组');
+  assert.equal(getTrampolineRegistrationAgeGroup('大网U8组', event), '大网U8组');
+  assert.equal(getTrampolineRegistrationAgeGroup('大网U7组', event, { forDisplay: true }), '大网U7组');
+  assert.ok(validateTrampolineRegistration(competition, body(event, '2018-06-01', { ageGroup: '大网U8组' })));
+});
 
 test('规程配置正好17项：大网3项、小网12项个人和2项团体，无动作代码要求', async () => {
   await new Competition(competition).validate();

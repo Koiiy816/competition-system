@@ -5,6 +5,8 @@ import {
   DialogContent,
   DialogActions,
   Button,
+  Checkbox,
+  FormControlLabel,
   TextField,
   Box,
   Typography,
@@ -20,6 +22,7 @@ import PrintIcon from '@mui/icons-material/Print';
 import { rankDivingAwardEntries } from '../utils/divingAwards';
 import { rankStrengthEntries } from '../utils/strengthRanking';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition } from '../utils/awardRules';
+import { getResultPrintCourts } from '../utils/resultPrintCourts';
 
 const savedDivingJudgeNames = () => {
   try {
@@ -37,9 +40,12 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
   // Use React's useEffect to automatically sync the title and subtitle when the schedule prop changes
   const [title, setTitle] = useState('');
   const [subTitle, setSubTitle] = useState('');
+  const [showCourt, setShowCourt] = useState(false);
+  const [signatureLabel, setSignatureLabel] = useState(() => localStorage.getItem('results_print_signature_label') ?? '裁判长签名：');
   const [signatureImage, setSignatureImage] = useState(localStorage.getItem('chief_signature') || '');
   const [divingJudgeNames, setDivingJudgeNames] = useState(savedDivingJudgeNames);
   const [divingReserveName, setDivingReserveName] = useState(localStorage.getItem('diving_reserve_name') || '');
+  const printCourts = getResultPrintCourts(Object.values(results || {}), schedule ? [schedule] : []);
 
   React.useEffect(() => {
     if (open && schedule) {
@@ -408,7 +414,7 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
       <DialogTitle className="no-print">
         打印预览与设置
         <Typography variant="caption" display="block" color="text.secondary">
-          您可以在下方修改标题和备注信息，确认无误后点击打印。
+          您可以在下方修改标题、副标题和签名栏文字，确认无误后点击打印。
         </Typography>
       </DialogTitle>
       
@@ -454,6 +460,25 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
                 size="small"
               />
             </Grid>
+            {!isTeamRanking && <Grid item xs={12}>
+              <FormControlLabel
+                control={<Checkbox checked={showCourt} onChange={event => setShowCourt(event.target.checked)} />}
+                label="显示项目场地"
+              />
+            </Grid>}
+            <Grid item xs={12}>
+              <TextField
+                fullWidth
+                label="签名栏文字"
+                value={signatureLabel}
+                onChange={(e) => {
+                  setSignatureLabel(e.target.value);
+                  localStorage.setItem('results_print_signature_label', e.target.value);
+                }}
+                helperText="可改为“总裁判长签名：”等内容，文字后显示签名横线或电子签名；留空则隐藏签名栏。"
+                size="small"
+              />
+            </Grid>
           </Grid>
         </Box>
 
@@ -491,6 +516,7 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
                 <span style={{ textAlign: 'left', overflowWrap: 'anywhere' }}>{isStrengthPrint ? '跳水·素质力量' : '跳水'}</span><span style={{ textAlign: 'center', overflowWrap: 'anywhere' }}>{schedule.name}</span><span style={{ textAlign: 'right', overflowWrap: 'anywhere' }}>{schedule.location || schedule.court || ''}</span>
               </Box>
             </> : <Typography variant="subtitle1" sx={{ fontSize: isTeamRanking ? '18px' : '14px', mt: 2 }}>{subTitle}</Typography>}
+            {!isTeamRanking && showCourt && <Typography className="result-print-court" sx={{ mt: 1, fontSize: '14px', fontFamily: '"SimSun", "宋体", serif', overflowWrap: 'anywhere' }}>场地：{printCourts.join('、') || '未设置'}</Typography>}
           </Box>
 
           {/* Table */}
@@ -602,10 +628,10 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
             <Box>候补：{divingReserveName || '________________'}</Box>
           </Box>}
 
-          <Box className="chief-signature" sx={{ mt: (isDivingPrint || isStrengthPrint) ? 2 : 6, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', fontSize: isTeamRanking ? '16px' : '14px', fontFamily: isTeamRanking ? '"SimSun", "宋体", serif' : 'inherit' }}>
-            裁判长签名：
-            {signatureImage ? <img src={signatureImage} alt="裁判长签名" style={{ maxHeight: '50px', maxWidth: '150px', marginLeft: '10px' }} /> : '________________________'}
-          </Box>
+          {signatureLabel.trim() && <Box className="chief-signature" sx={{ mt: (isDivingPrint || isStrengthPrint) ? 2 : 6, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', fontSize: isTeamRanking ? '16px' : '14px', fontFamily: isTeamRanking ? '"SimSun", "宋体", serif' : 'inherit' }}>
+            <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 0 }}>{signatureLabel}</span>
+            {signatureImage ? <img src={signatureImage} alt={`${signatureLabel}电子签名`} style={{ maxHeight: '50px', maxWidth: '150px', marginLeft: '10px' }} /> : <span>________________________</span>}
+          </Box>}
         </Box>
       </DialogContent>
 

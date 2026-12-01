@@ -536,7 +536,7 @@ exports.getSchedules = async (req, res, next) => {
     let schedules;
     if (navigationOnly) {
       schedules = await Schedule.find(query)
-        .select('_id name court scheduleDate timeSlot order startTime rankingGroupId rankingGroupName batchNumber')
+        .select('_id name status location court scheduleDate timeSlot order startTime rankingGroupId rankingGroupName batchNumber')
         .skip(startIndex)
         .limit(limit)
         .sort({ scheduleDate: 1, timeSlot: 1, court: 1, order: 1, startTime: 1 })

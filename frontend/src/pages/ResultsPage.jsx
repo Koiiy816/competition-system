@@ -68,6 +68,8 @@ import BrandWatermark from '../components/BrandWatermark';
 import { isDivingResult, rankDivingAwardEntries } from '../utils/divingAwards';
 import { isStrengthResult, rankStrengthEntries } from '../utils/strengthRanking';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition, usesPrizeLevelAwards } from '../utils/awardRules';
+import { getResultPrintCourts } from '../utils/resultPrintCourts';
+import { getResultProjectStatus, mergeResultScheduleUpdates } from '../utils/resultProjectStatus';
 
 // 标签面板组件
 function TabPanel(props) {
@@ -474,6 +476,16 @@ const ResultsPage = () => {
     return null;
   };
 
+  const renderProjectStatus = (scheduleName) => {
+    const completed = getResultProjectStatus(scheduleName, schedules, competitions.find(competition => competition._id === filters.competitionId)) === 'completed';
+    const label = completed ? '已结束' : '进行中';
+    return <Tooltip title={completed ? '本项目所有场次已结束' : '本项目尚未全部结束，成绩可能继续更新'}>
+      <Chip role="status" aria-label={`项目状态：${label}`} label={label} size="small" variant="outlined" color={completed ? 'success' : 'warning'}
+        icon={<Box component="span" sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: completed ? '#2e7d32' : '#fbc02d', flexShrink: 0 }} />}
+      />
+    </Tooltip>;
+  };
+
   // 自动滚动效果实现
   useEffect(() => {
     let scrollInterval;
@@ -553,8 +565,10 @@ const ResultsPage = () => {
 
   // 获取成绩和赛程列表
   useEffect(() => {
+    let cancelled = false;
+    let refreshInFlight = true;
     const fetchResultsAndSchedules = async () => {
-      if (!filters.competitionId && competitions.length === 0) return;
+      if (!filters.competitionId && competitions.length === 0) { refreshInFlight = false; return; }
 
       setLoading(true);
       setError('');
@@ -574,6 +588,7 @@ const ResultsPage = () => {
             resultService.getResults(filters.competitionId, { ...params, fields: 'version' })
           ]);
 
+          if (cancelled) return;
           setResults(resultsRes.data || []);
           setSchedules(schedulesRes.data || []);
           resultsVersionRef.current = versionRes?.data?.version || '';
@@ -583,19 +598,21 @@ const ResultsPage = () => {
           resultsVersionRef.current = '';
         }
       } catch (error) {
+        if (cancelled) return;
         setError(error.message || '获取数据失败');
         console.error('获取数据失败:', error);
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          refreshInFlight = false;
+        }
       }
     };
 
     fetchResultsAndSchedules();
 
-    let refreshInFlight = false;
-
-    // 每 3 秒只检查一个版本标记；仅当已公布成绩真的变化时才下载完整结果。
-    const intervalId = setInterval(() => {
+    // 每 3 秒刷新精简赛程状态；仅当成绩版本变化时下载完整成绩。
+    const intervalId = setInterval(async () => {
       if (!filters.competitionId || refreshInFlight) return;
       refreshInFlight = true;
       const params = {
@@ -603,22 +620,33 @@ const ResultsPage = () => {
         status: filters.status || 'verified',
         limit: 5000
       };
-      resultService.getResults(filters.competitionId, { ...params, fields: 'version' })
-        .then((versionRes) => {
-          const version = versionRes?.data?.version || '';
-          if (version === resultsVersionRef.current) return null;
-          return resultService.getResults(filters.competitionId, params).then((resultsRes) => ({ version, resultsRes }));
-        })
-        .then((update) => {
-          if (!update) return;
-          resultsVersionRef.current = update.version;
-          setResults(update.resultsRes.data || []);
-        })
-        .catch(err => console.error('Silent refresh failed:', err))
-        .finally(() => { refreshInFlight = false; });
+      try {
+        const [versionResponse, scheduleResponse] = await Promise.allSettled([
+          resultService.getResults(filters.competitionId, { ...params, fields: 'version' }),
+          scheduleService.getSchedules(filters.competitionId, { fields: 'navigation', limit: 1000 })
+        ]);
+        if (cancelled) return;
+        if (scheduleResponse.status === 'fulfilled') {
+          setSchedules(previous => mergeResultScheduleUpdates(previous, scheduleResponse.value.data || []));
+        } else {
+          console.error('Schedule status refresh failed:', scheduleResponse.reason);
+        }
+        if (versionResponse.status === 'rejected') throw versionResponse.reason;
+        const version = versionResponse.value?.data?.version || '';
+        if (version !== resultsVersionRef.current) {
+          const resultsRes = await resultService.getResults(filters.competitionId, params);
+          if (cancelled) return;
+          resultsVersionRef.current = version;
+          setResults(resultsRes.data || []);
+        }
+      } catch (err) {
+        if (!cancelled) console.error('Silent refresh failed:', err);
+      } finally {
+        refreshInFlight = false;
+      }
     }, 3000);
 
-    return () => clearInterval(intervalId);
+    return () => { cancelled = true; clearInterval(intervalId); };
   }, [filters.competitionId, filters.search, filters.status, competitions]);
 
   // 处理成绩数据计算排名和团体分
@@ -714,7 +742,8 @@ const ResultsPage = () => {
               participantsScores[key].results.push({
                 subName: matchedSubName,
                 score: scoreVal,
-                isAbsent: r.details?.isAbsent || false
+                isAbsent: r.details?.isAbsent || false,
+                court: r.schedule.court || r.schedule.location || ''
               });
             }
           });
@@ -765,7 +794,7 @@ const ResultsPage = () => {
 
                 grouped[combinedScheduleName].push({
                   _id: `combined_${eventConfig._id || Math.random().toString()}_${ps.participant._id || ps.participant}`,
-                  schedule: { name: combinedScheduleName },
+                  schedule: { name: combinedScheduleName, courts: [...new Set(ps.results.map(sub => sub.court).filter(Boolean))] },
                   participant: ps.participant,
                   score: combinedScore,
                   finalScore: combinedScore,
@@ -1285,13 +1314,16 @@ const ResultsPage = () => {
 
   const handlePrint = (scheduleName, scheduleResults, divingPrintType = 'rank') => {
     const selectedCompetition = competitions.find(c => c._id === filters.competitionId);
-    const sourceSchedule = schedules.find((schedule) => schedule.name === scheduleName);
+    const projectSchedules = schedules.filter(schedule => getRankingProjectName(schedule) === scheduleName);
+    const sourceSchedule = projectSchedules[0] || scheduleResults.find(result => !result.participant?.isTest && result.schedule)?.schedule;
+    const courts = getResultPrintCourts(scheduleResults, projectSchedules);
 
     const virtualSchedule = {
       name: scheduleName,
       startTime: sourceSchedule?.startTime || selectedCompetition?.startDate || new Date(),
       location: sourceSchedule?.location || selectedCompetition?.location || '',
-      court: sourceSchedule?.court || sourceSchedule?.location || '',
+      court: courts.join('、'),
+      courts,
       showPrizeLevels: usesPrizeLevelAwards(selectedCompetition),
       awardRules: selectedCompetition?.awardRules,
       competitionName: selectedCompetition?.name || '比赛',
@@ -1402,10 +1434,11 @@ const ResultsPage = () => {
           return (
           <Box key={scheduleName} sx={{ mb: 4 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
                 <Typography variant="h6" sx={{ borderLeft: '4px solid #1976d2', pl: 1, color: '#1976d2' }}>
                   {scheduleName}
                 </Typography>
+                {renderProjectStatus(scheduleName)}
                 {court && (
                   <Chip 
                     label={court} 
@@ -1625,10 +1658,11 @@ const ResultsPage = () => {
             return (
               <Box key={scheduleName} sx={{ mb: 6 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
                     <Typography variant="h6" sx={{ borderLeft: '4px solid #1976d2', pl: 1, color: '#1976d2' }}>
                       {scheduleName}
                     </Typography>
+                    {renderProjectStatus(scheduleName)}
                     {/* Display actual court name */}
                     {court && (
                       <Chip 

@@ -60,6 +60,7 @@ uploads/
 
 # 本机运行数据与工具缓存
 /.local-data/
+/backend/.local/
 /.local-tools/
 /.pnpm-store/
 /.tmp/
