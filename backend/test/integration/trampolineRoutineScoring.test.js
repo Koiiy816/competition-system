@@ -13,10 +13,11 @@ test('蹦床操按五名裁判的分数合计再扣分，并保护旧版成绩',
     const team = await f.Participant.create({ competition: c._id, isVirtualTeam: true, name: '测试队', gender: 'mixed', type: 'team', checkInStatus: 'checked' });
     const schedule = await Schedule.create({ competition: c._id, name: '小学组 蹦床操', startTime: new Date(), endTime: new Date(), location: '测试场', participants: [team._id], judgeCount: 2 });
     f.users.other.roles = ['referee'];
+    f.users.other.sportTypes = ['trampoline'];
     const path = `/competitions/${c.id}/results/submit`;
     const values = [8, 9, 7.5, 8.5, 3];
     for (const [index, name] of ['E1', 'E2', 'A1', 'A2', 'D1'].entries()) {
-      f.users.other.name = name; await f.users.other.save();
+      f.users.other.name = name; f.users.other.trampolineJudgePosition = name === 'D1' ? 'D' : name; await f.users.other.save();
       const response = await f.request(path, { role: 'other', method: 'POST', body: { scheduleId: schedule.id, participantId: team.id, scores: values, deduction: 9 } });
       assert.equal(response.status, 200, JSON.stringify(response.body));
       assert.deepEqual(response.body.data.details.scores, values.map((value, i) => i <= index ? value : null));

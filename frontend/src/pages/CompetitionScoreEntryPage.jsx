@@ -1163,6 +1163,7 @@ const CompetitionScoreEntryPage = () => {
       {error && <Alert severity="error" sx={{ mb: 2 }} className="no-print">{error}</Alert>}
       {scoringType === 'large' && Object.values(results).some(hasLegacyLargeScore) && <Alert severity="warning" sx={{ mb: 2 }}>本场有旧规则的大网测试成绩；请由管理员确认后清空本场测试成绩，再按新规则重新录分。旧分数在清空前不会自动更改。</Alert>}
       {scoringType === 'routine' && Object.values(results).some(result => result && result.details?.scoringType !== 'routine') && <Alert severity="warning" sx={{ mb: 2 }}>本场有旧版蹦床操成绩。旧成绩不会自动转换或覆盖；请先备份并核对，确认可以清空后再使用五项计分。</Alert>}
+      {scoringType && !isChiefOrAdmin && allowedIndex < 0 && <Alert severity="warning" sx={{ mb: 2 }}>您的蹦床裁判岗位未分配或不适用于当前项目，请联系管理员核对。</Alert>}
       {checkInSummary.not_checked > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }} className="no-print">
           当前有 {checkInSummary.not_checked} 个参赛对象尚未检录，已禁止打分。

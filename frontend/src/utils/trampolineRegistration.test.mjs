@@ -103,4 +103,8 @@ test('页面预览与后台计分及栏位识别一致', () => {
   }
   for (const name of ['E1','E4','D1','T1','H1','裁判7']) assert.equal(getTrampolineJudgeIndex({name},'large'),backend.getTrampolineJudgeIndex({name},'large'));
   for (const name of ['E1','E2','A1','A2','D1','D分','裁判5']) assert.equal(getTrampolineJudgeIndex({name},'routine'),backend.getTrampolineJudgeIndex({name},'routine'));
+  for (const position of ['E1', 'E4', 'A1', 'A2', 'D', 'T', 'H', '']) for (const type of ['small', 'large', 'routine']) {
+    const user = { name: 'E1', sportTypes: ['trampoline'], trampolineJudgePosition: position };
+    assert.equal(getTrampolineJudgeIndex(user, type), backend.getTrampolineJudgeIndex(user, type));
+  }
 });

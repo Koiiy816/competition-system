@@ -36,6 +36,11 @@ const UserSchema = new mongoose.Schema({
     enum: ['wushu', 'diving', 'trampoline'],
     default: undefined
   },
+  trampolineJudgePosition: {
+    type: String,
+    enum: ['E1', 'E2', 'E3', 'E4', 'A1', 'A2', 'D', 'T', 'H', ''],
+    default: undefined
+  },
   profile: {
     phone: String,
     address: String,

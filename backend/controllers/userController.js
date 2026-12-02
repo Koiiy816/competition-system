@@ -1,5 +1,7 @@
 const User = require('../models/User');
-const { normalizeSportTypes } = require('../utils/competitionType');
+const { normalizeSportTypes, getCompetitionSportType } = require('../utils/competitionType');
+const Participant = require('../models/Participant');
+const Competition = require('../models/Competition');
 
 /**
  * @desc    获取所有用户
@@ -8,7 +10,21 @@ const { normalizeSportTypes } = require('../utils/competitionType');
  */
 exports.getUsers = async (req, res, next) => {
   try {
-    const users = await User.find();
+    const users = await User.find().lean();
+    const registrations = await Participant.aggregate([
+      { $match: { user: { $ne: null } } },
+      { $group: { _id: { user: '$user', competition: '$competition' } } }
+    ]);
+    const competitions = await Competition.find({ _id: { $in: registrations.map(item => item._id.competition) } }).select('sportType type').lean();
+    const types = new Map(competitions.map(item => [String(item._id), getCompetitionSportType(item)]));
+    const registered = new Map();
+    for (const item of registrations) {
+      const id = String(item._id.user), type = types.get(String(item._id.competition));
+      if (!['wushu', 'diving', 'trampoline'].includes(type)) continue;
+      if (!registered.has(id)) registered.set(id, new Set());
+      registered.get(id).add(type);
+    }
+    for (const user of users) user.registeredSportTypes = [...(registered.get(String(user._id)) || [])];
 
     res.status(200).json({
       success: true,
@@ -92,7 +108,7 @@ exports.updateUser = async (req, res, next) => {
     }
 
     // 手动更新字段以确保 pre-save 钩子(用于密码加密)生效
-    const { name, email, roles, password, phone, sportTypes } = req.body;
+    const { name, email, roles, password, phone, sportTypes, trampolineJudgePosition } = req.body;
     
     if (name) user.name = name;
     if (email) user.email = email;
@@ -100,6 +116,7 @@ exports.updateUser = async (req, res, next) => {
     if (Object.prototype.hasOwnProperty.call(req.body, 'sportTypes')) {
       user.sportTypes = normalizeSportTypes(sportTypes);
     }
+    if (Object.prototype.hasOwnProperty.call(req.body, 'trampolineJudgePosition')) user.trampolineJudgePosition = trampolineJudgePosition;
     if (typeof phone === 'string') {
       user.profile = { ...(user.profile || {}), phone: phone.trim() };
     }
@@ -158,8 +175,8 @@ exports.deleteUser = async (req, res, next) => {
 exports.updateProfile = async (req, res, next) => {
   try {
     // 不允许通过此路由更新密码和角色
-    const { password, role, sportTypes, ...updateData } = req.body;
-    if (Object.prototype.hasOwnProperty.call(req.body, 'sportTypes')) {
+    const { password, role, roles, trampolineJudgePosition, sportTypes, ...updateData } = req.body;
+    if (Object.prototype.hasOwnProperty.call(req.body, 'sportTypes') && req.user.roles?.includes('organization') && !req.user.roles?.some(role => ['referee', 'chief_referee', 'admin'].includes(role))) {
       updateData.sportTypes = normalizeSportTypes(sportTypes);
     }
 

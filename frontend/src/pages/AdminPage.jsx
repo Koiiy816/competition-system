@@ -89,6 +89,7 @@ const AdminPage = () => {
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [tabValue, setTabValue] = useState(0);
+  const [sportSection, setSportSection] = useState('wushu');
   const [actionLoading, setActionLoading] = useState(false);
   const [registrationEditEnabled, setRegistrationEditEnabled] = useState(false);
   const [feeSummaryEnabled, setFeeSummaryEnabled] = useState(false);
@@ -300,7 +301,8 @@ const AdminPage = () => {
         password: editFormData.password,
         role: editFormData.roles[0] || 'organization',
         roles: editFormData.roles,
-        sportTypes: editFormData.roles.includes('organization') ? editFormData.sportTypes : []
+        sportTypes: editFormData.sportTypes,
+        trampolineJudgePosition: editFormData.trampolineJudgePosition || ''
       };
       const response = await userService.createUser(submitData);
       
@@ -324,6 +326,7 @@ const AdminPage = () => {
       email: user.email || '',
       roles: user.roles || [],
       sportTypes: user.sportTypes || [],
+      trampolineJudgePosition: user.trampolineJudgePosition || '',
       phone: user.profile?.phone || '',
       password: '' // 密码字段初始化为空
     });
@@ -409,7 +412,7 @@ const AdminPage = () => {
   
   // 渲染用户表格
   const renderUserTable = (userList, title) => (
-    <Paper sx={{ mb: 3 }}>
+    <Paper key={title} sx={{ mb: 3 }}>
       <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
         <Typography variant="h6">{title} ({userList.length})</Typography>
       </Box>
@@ -451,12 +454,13 @@ const AdminPage = () => {
                   </Box>
                 </TableCell>
                 <TableCell>
-                  {user.roles?.includes('organization') ? (
-                    user.sportTypes?.length ? (
+                  {(user.roles || []).some(role => ['organization', 'referee', 'chief_referee'].includes(role)) ? (
+                    (user.sportTypes?.length || user.registeredSportTypes?.length) ? (
                       <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-                        {user.sportTypes.map((type) => (
-                          <Chip key={type} label={PARTICIPATION_SPORT_TYPES.find((sport) => sport.value === type)?.label?.replace('（筹备中）', '') || type} size="small" variant="outlined" />
+                        {[...new Set([...(user.sportTypes || []), ...(user.roles.includes('organization') ? user.registeredSportTypes || [] : [])])].map((type) => (
+                          <Chip key={type} label={`${PARTICIPATION_SPORT_TYPES.find((sport) => sport.value === type)?.label || type}${user.roles.includes('organization') && user.registeredSportTypes?.includes(type) ? '（已报名）' : ''}`} size="small" variant="outlined" />
                         ))}
+                        {user.sportTypes?.includes('trampoline') && user.roles.includes('referee') && <Chip size="small" color="warning" variant="outlined" label={user.trampolineJudgePosition ? `蹦床 ${user.trampolineJudgePosition}` : '蹦床岗位未分配'} />}
                       </Box>
                     ) : <Typography variant="body2" color="text.secondary">未设置（兼容旧账户）</Typography>
                   ) : '—'}
@@ -465,7 +469,7 @@ const AdminPage = () => {
                   {new Date(user.createdAt).toLocaleDateString('zh-CN')}
                 </TableCell>
                 <TableCell align="right">
-                  <Tooltip title="编辑用户">
+                  {isAdmin && <><Tooltip title="编辑用户">
                     <IconButton
                       size="small"
                       onClick={() => handleEditUser(user)}
@@ -482,7 +486,7 @@ const AdminPage = () => {
                     >
                       <DeleteIcon />
                     </IconButton>
-                  </Tooltip>
+                  </Tooltip></>}
                 </TableCell>
               </TableRow>
             ))}
@@ -515,14 +519,14 @@ const AdminPage = () => {
         <Typography variant="h4" component="h1">
           用户管理
         </Typography>
-        <Button
+        {isAdmin && <Button
           variant="contained"
           color="primary"
           startIcon={<AddIcon />}
           onClick={handleCreateUser}
         >
           创建用户
-        </Button>
+        </Button>}
       </Box>
       
       {/* 成功消息 */}
@@ -590,7 +594,7 @@ const AdminPage = () => {
           variant="fullWidth"
         >
           <Tab label="所有用户" />
-          <Tab label="按角色分组" />
+          <Tab label="按项目分区" />
           <Tab label="系统安全设置" />
         </Tabs>
       </Paper>
@@ -608,12 +612,26 @@ const AdminPage = () => {
           
           {/* 按角色分组标签 */}
           <TabPanel value={tabValue} index={1}>
-            {renderUserTable(getUsersByRole('admin'), '管理员')}
-            {renderUserTable(getUsersByRole('chief_referee'), '比赛主裁判')}
-            {renderUserTable(getUsersByRole('referee'), '比赛裁判')}
-            {renderUserTable(getUsersByRole('checkin_clerk'), '检录员')}
-            {renderUserTable(getUsersByRole('organization'), '参赛单位')}
-            {renderUserTable(getUsersByRole('spectator'), '观赛者(大屏)')}
+            <Tabs value={sportSection} onChange={(_, value) => setSportSection(value)} sx={{ mb: 2 }}>
+              {PARTICIPATION_SPORT_TYPES.map(sport => <Tab key={sport.value} value={sport.value} label={sport.label} />)}
+              <Tab value="unassigned" label="待分配" />
+            </Tabs>
+            <Alert severity="info" sx={{ mb: 2 }}>参赛单位按已配置项目和实际报名显示；旧裁判账号请在“待分配”中设置项目和岗位。未配置项目的旧账号暂保留原有权限。</Alert>
+            {['chief_referee', 'referee', 'organization'].map(role => {
+              const list = getUsersByRole(role).filter(item => {
+                const types = [...new Set([...(item.sportTypes || []), ...(role === 'organization' ? item.registeredSportTypes || [] : [])])];
+                return sportSection === 'unassigned' ? !types.length : types.includes(sportSection);
+              });
+              if (role === 'referee' && sportSection === 'trampoline') {
+                const groups = [
+                  ['完成／技术裁判', ['E1', 'E2', 'E3', 'E4']],
+                  ['艺术裁判', ['A1', 'A2']], ['难度裁判', ['D']],
+                  ['位移裁判', ['T']], ['高度裁判', ['H']], ['岗位待分配', ['']]
+                ];
+                return <Box key={role}>{groups.map(([label, positions]) => renderUserTable(list.filter(item => positions.includes(item.trampolineJudgePosition || '')), label))}</Box>;
+              }
+              return renderUserTable(list, getUserPrimaryRole([role]));
+            })}
           </TabPanel>
 
           {/* 系统安全设置标签 */}
@@ -722,11 +740,11 @@ const AdminPage = () => {
               onChange={(e) => setEditFormData({ ...editFormData, phone: e.target.value })}
               helperText={'\u53c2\u8d5b\u5355\u4f4d\u6ce8\u518c\u65f6\u586b\u5199\u7684\u8054\u7cfb\u7535\u8bdd'}
             />
-            {editFormData.roles.includes('organization') && (
+            {editFormData.roles.some(role => ['organization', 'referee', 'chief_referee'].includes(role)) && (
               <Paper variant="outlined" sx={{ p: 1.5, bgcolor: '#f8fbff' }}>
                 <Typography variant="subtitle2" fontWeight={800}>可参与赛事类型</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                  该单位登录后，只能查看和报名所选类型的公开赛事。
+                  所选项目决定该账号可参与的赛事；可多选。已有报名项目会在列表中另行显示。
                 </Typography>
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 0.5 }}>
                   {PARTICIPATION_SPORT_TYPES.map((sport) => (
@@ -747,6 +765,19 @@ const AdminPage = () => {
                   ))}
                 </Box>
               </Paper>
+            )}
+            {editFormData.roles.includes('referee') && editFormData.sportTypes.includes('trampoline') && (
+              <FormControl fullWidth>
+                <InputLabel>蹦床裁判评分岗位</InputLabel>
+                <Select value={editFormData.trampolineJudgePosition || ''} label="蹦床裁判评分岗位" onChange={e => setEditFormData({ ...editFormData, trampolineJudgePosition: e.target.value })}>
+                  <MenuItem value="">未分配（不能评分）</MenuItem>
+                  {['E1', 'E2', 'E3', 'E4'].map(p => <MenuItem key={p} value={p}>完成／技术裁判 · {p}</MenuItem>)}
+                  {['A1', 'A2'].map(p => <MenuItem key={p} value={p}>艺术裁判 · {p}</MenuItem>)}
+                  <MenuItem value="D">难度裁判 · D</MenuItem>
+                  <MenuItem value="T">位移裁判 · T</MenuItem>
+                  <MenuItem value="H">高度裁判 · H</MenuItem>
+                </Select>
+              </FormControl>
             )}
             <TextField
               label={dialogAction === 'create' ? "登录密码" : "重置密码 (选填)"}

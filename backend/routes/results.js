@@ -3,6 +3,18 @@ const router = express.Router({ mergeParams: true });
 const { check } = require('express-validator');
 const resultController = require('../controllers/resultController');
 const { protect: auth, authorize } = require('../middlewares/authMiddleware');
+const Competition = require('../models/Competition');
+const { canUserAccessCompetitionType } = require('../utils/competitionType');
+
+// 配置了项目的裁判只能访问该项目的评分接口；未配置的旧账号保持兼容。
+router.use(auth, async (req, res, next) => {
+  try {
+    if (!req.params.competitionId || !req.user.roles?.some(role => ['referee', 'chief_referee'].includes(role))) return next();
+    const competition = await Competition.findById(req.params.competitionId).select('sportType type');
+    if (competition && !canUserAccessCompetitionType(req.user, competition)) return res.status(403).json({ success: false, message: '该账号没有此运动项目的裁判权限' });
+    next();
+  } catch (error) { next(error); }
+});
 
 // @route   GET api/competitions/:competitionId/results
 // @desc    获取比赛的所有成绩

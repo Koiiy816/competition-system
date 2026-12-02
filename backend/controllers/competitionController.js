@@ -64,7 +64,7 @@ exports.getCompetitions = async (req, res, next) => {
     // Once an organisation has sport types configured, the restriction applies
     // to discovery as well as registration. Accounts without a selection are
     // legacy accounts and remain temporarily unrestricted for safe migration.
-    const organizationTypes = req.user?.roles?.includes('organization') && !isAdminUser(req.user)
+    const organizationTypes = req.user?.roles?.some(role => ['organization', 'referee', 'chief_referee'].includes(role)) && !isAdminUser(req.user)
       ? normalizeSportTypes(req.user.sportTypes)
       : [];
     if (organizationTypes.length > 0) {

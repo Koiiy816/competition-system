@@ -75,6 +75,7 @@ test('真实HTTP与MongoDB：蹦床跨项目报名、权限、年龄、团体编
       const names = kind === 'large' ? ['E1','E2','E3','E4','D1','T1','H1'] : ['E1','E2'];
       for (let index = 0; index < names.length; index++) {
         f.users.other.name = names[index];
+        f.users.other.trampolineJudgePosition = names[index].replace(/^([DTH])1$/, '$1');
         await f.users.other.save();
         const malicious = values.map(() => 99);
         malicious[index] = values[index];
@@ -99,7 +100,7 @@ test('真实HTTP与MongoDB：蹦床跨项目报名、权限、年龄、团体编
       assert.equal((await send(values, -1, 'admin')).status, 400);
       const invalid = [...values]; invalid[0] = -1;
       assert.equal((await send(invalid, 0, 'admin')).status, 400);
-      f.users.other.name = 'E4'; await f.users.other.save();
+      f.users.other.name = 'E4'; f.users.other.trampolineJudgePosition = 'E4'; await f.users.other.save();
       if (kind === 'small') assert.equal((await send(values, 0)).status, 403);
     }
     await Competition.updateOne({ _id: competition.id }, { registrationDeadline: new Date('2020-01-01') });

@@ -52,3 +52,10 @@ test('按维度名称分配评分栏位，拒绝小网多余裁判', () => {
   }
   for (const name of ['E3','D1','H1','裁判3','未知']) assert.equal(getTrampolineJudgeIndex({ name }, 'small'), -1);
 });
+
+test('已配置蹦床岗位优先于账号名称，未配置岗位的新版账号不评分', () => {
+  assert.equal(getTrampolineJudgeIndex({ name: 'E1', sportTypes: ['trampoline'], trampolineJudgePosition: 'A2' }, 'routine'), 3);
+  assert.equal(getTrampolineJudgeIndex({ name: 'E1', sportTypes: ['trampoline'], trampolineJudgePosition: 'A2' }, 'large'), -1);
+  assert.equal(getTrampolineJudgeIndex({ name: 'E1', sportTypes: ['trampoline'] }, 'large'), -1);
+  assert.equal(getTrampolineJudgeIndex({ name: 'E1' }, 'large'), 0);
+});

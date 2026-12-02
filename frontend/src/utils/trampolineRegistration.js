@@ -93,6 +93,12 @@ export const calculateTrampolineScore = (scores, deduction, type) => {
 };
 
 export const getTrampolineJudgeIndex = (user, type) => {
+  if (user?.trampolineJudgePosition) {
+    const positions = type === 'routine' ? ['E1', 'E2', 'A1', 'A2', 'D'] : type === 'small' ? ['E1', 'E2'] : ['E1', 'E2', 'E3', 'E4', 'D', 'T', 'H'];
+    return positions.indexOf(user.trampolineJudgePosition);
+  }
+  if (Array.isArray(user?.sportTypes) && user.sportTypes.includes('trampoline')) return -1;
+  if (!user) return -1;
   const name = String(user.name || user.username || '').trim();
   if (type === 'routine' && /(?:^|[^A-Za-z])D\s*(?:分|难度)/i.test(name)) return 4;
   const named = name.match(/(?:^|[^A-Za-z])([EADTH])\s*([1-4])(?:\D|$)/i);

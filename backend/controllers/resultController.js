@@ -147,6 +147,7 @@ exports.submitDivingScore = async (req, res, next) => {
   try {
     const schedule = await Schedule.findById(scheduleId).select('competition name judgeCount scoringMode divingFormat divingProgram status participants');
     if (!schedule) return res.status(404).json({ success: false, message: 'Schedule not found' });
+    if (String(schedule.competition) !== String(req.params.competitionId)) return res.status(400).json({ success: false, message: '赛程不属于当前比赛' });
     if (schedule.scoringMode !== 'diving') return res.status(400).json({ success: false, message: 'This schedule is not configured for diving scoring' });
     const competition = await Competition.findById(schedule.competition).select('type sportType');
     if (getCompetitionSportType(competition) !== SPORT_TYPES.DIVING) return res.status(400).json({ success: false, message: '当前比赛不是跳水工作区，不能提交跳水分数' });
@@ -253,6 +254,7 @@ exports.submitStrengthScore = async (req, res, next) => {
   try {
     const schedule = await Schedule.findById(scheduleId).select('competition name status participants');
     if (!schedule) return res.status(404).json({ success: false, message: '未找到对应赛程' });
+    if (String(schedule.competition) !== String(req.params.competitionId)) return res.status(400).json({ success: false, message: '赛程不属于当前比赛' });
     const participant = await Participant.findById(participantId).populate('teamMembers', 'isCheckedIn checkInStatus');
     if (!participant || !(schedule.participants || []).some((id) => id.toString() === participantId)) return res.status(400).json({ success: false, message: '参赛对象不在当前赛程中' });
     if (!isStrengthSchedule(schedule, participant)) return res.status(400).json({ success: false, message: '当前赛程不是素质力量项目' });
@@ -606,6 +608,10 @@ exports.createResult = async (req, res, next) => {
       });
     }
 
+    if (getCompetitionSportType(competition) === SPORT_TYPES.TRAMPOLINE && !req.user.roles?.some(role => ['admin', 'chief_referee'].includes(role))) {
+      return res.status(403).json({ success: false, message: '蹦床裁判请通过指定评分岗位提交成绩' });
+    }
+
     // 检查赛程是否存在
     const schedule = await Schedule.findById(req.body.schedule);
 
@@ -675,6 +681,7 @@ exports.submitScore = async (req, res, next) => {
       return res.status(404).json({ success: false, message: '未找到对应赛程' });
     }
     const competition = await Competition.findById(schedule.competition);
+    if (String(schedule.competition) !== String(req.params.competitionId)) return res.status(400).json({ success: false, message: '赛程不属于当前比赛' });
     if (getCompetitionSportType(competition) === SPORT_TYPES.WUSHU) {
       unlockCollective = await acquireCollectiveLock(String(schedule.rankingGroupId || schedule._id));
       schedule = await Schedule.findById(scheduleId).select('judgeCount status name competition participants rankingGroupId');
@@ -939,6 +946,12 @@ exports.updateResult = async (req, res, next) => {
         success: false,
         message: `未找到ID为${req.params.id}的成绩`
       });
+    }
+
+    if (String(result.competition) !== String(req.params.competitionId)) return res.status(404).json({ success: false, message: '成绩不属于当前比赛' });
+    const competition = await Competition.findById(result.competition).select('type sportType');
+    if (getCompetitionSportType(competition) === SPORT_TYPES.TRAMPOLINE && !req.user.roles?.some(role => ['admin', 'chief_referee'].includes(role))) {
+      return res.status(403).json({ success: false, message: '蹦床裁判请通过指定评分岗位提交成绩' });
     }
 
     // 检查用户是否是成绩的提交者、管理员或主裁判

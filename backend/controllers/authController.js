@@ -303,7 +303,8 @@ const sendTokenResponse = (user, statusCode, res) => {
         roles: user.roles,
         // 注册和登录后立即返回赛事类型，避免前端首次进入首页时把新单位
         // 误判为尚未配置类型的旧账号。
-        sportTypes: user.sportTypes
+        sportTypes: user.sportTypes,
+        trampolineJudgePosition: user.trampolineJudgePosition
       }
     });
 };

@@ -26,7 +26,7 @@ const normalizeSportTypes = (values) => [...new Set((Array.isArray(values) ? val
 // lets existing organisations keep working while their sport types are set in
 // the admin console. New registrations submit an explicit selection.
 const canUserAccessCompetitionType = (user, competition) => {
-  if (!user?.roles?.includes('organization') || user.roles.includes('admin')) return true;
+  if (!user?.roles?.some(role => ['organization', 'referee', 'chief_referee'].includes(role)) || user.roles.includes('admin')) return true;
   const allowedTypes = normalizeSportTypes(user.sportTypes);
   return allowedTypes.length === 0 || allowedTypes.includes(getCompetitionSportType(competition));
 };

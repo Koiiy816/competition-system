@@ -21,7 +21,7 @@ router.post(
   '/',
   [
     auth,
-    authorize('admin', 'chief_referee'),
+    authorize('admin'),
     [
       check('username', '用户名是必填项').not().isEmpty(),
       check('email', '请输入有效的邮箱地址').isEmail(),
@@ -39,7 +39,7 @@ router.put(
   '/:id',
   [
     auth,
-    authorize('admin', 'chief_referee'),
+    authorize('admin'),
     [
       check('username', '用户名是必填项').optional().not().isEmpty(),
       check('email', '请输入有效的邮箱地址').optional().isEmail(),
@@ -53,6 +53,6 @@ router.put(
 // @route   DELETE api/users/:id
 // @desc    删除用户
 // @access  私有/管理员、主裁
-router.delete('/:id', [auth, authorize('admin', 'chief_referee')], userController.deleteUser);
+router.delete('/:id', [auth, authorize('admin')], userController.deleteUser);
 
 module.exports = router;

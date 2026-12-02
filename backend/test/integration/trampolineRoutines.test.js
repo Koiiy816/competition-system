@@ -48,12 +48,12 @@ test('真实接口：仅大网保存两套动作，各套D自动带入且可修�
     const overridden = await send(1, [8, 8, 8, 8, 4.1, 12, 9]);
     assert.equal(overridden.body.data.details.routines[1].scores[4], 4.1);
     assert.equal(overridden.body.data.details.routines[0].scores[4], 3);
-    f.users.other.roles = ['referee']; f.users.other.name = 'E1'; await f.users.other.save();
+    f.users.other.roles = ['referee']; f.users.other.name = 'E1'; f.users.other.sportTypes = ['trampoline']; f.users.other.trampolineJudgePosition = 'E1'; await f.users.other.save();
     const forged = await send(0, [7, 99, 99, 99, 99, 99, 99], 'other');
     assert.deepEqual(forged.body.data.details.routines[0].scores, [7, 9, 8, 7, 3, 10, 9]);
     assert.equal(forged.body.data.details.routines[1].scores[4], 4.1);
     assert.equal(forged.body.data.status, 'pending');
-    f.users.other.name = 'D1'; await f.users.other.save();
+    f.users.other.name = 'D1'; f.users.other.trampolineJudgePosition = 'D'; await f.users.other.save();
     const difficultyJudge = await send(0, [99, 99, 99, 99, 2.9, 99, 99], 'other');
     assert.deepEqual(difficultyJudge.body.data.details.routines[0].scores, [7, 9, 8, 7, 2.9, 10, 9]);
     // 两套更新共用选手锁，不能互相覆盖另一套已录入的数据。
