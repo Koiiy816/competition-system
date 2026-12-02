@@ -30,6 +30,7 @@ import DivingStartOrderPrint from '../components/DivingStartOrderPrint';
 import CollectiveSplitDialog from '../components/CollectiveSplitDialog';
 import TrampolineCombinedRuns from '../components/TrampolineCombinedRuns';
 import { combinedRunAsSchedule } from '../utils/trampolineCombinedRunRoster';
+import { collectTrampolineRounds, findPreparationGaps, findUnscheduledTrampolineEntries, saveTrampolineStartOrderWorkbook } from '../utils/trampolineStartOrderExcel';
 import { getSportType, isDivingCompetition, isTrampolineCompetition } from '../utils/competitionType';
 import { getScheduleDisplayName } from '../utils/trampolineRegistration';
 
@@ -761,7 +762,29 @@ const CompetitionScheduleManagementPage = () => {
   const handlePrint = () => {
     window.print();
   };
-  const handleExportStartOrderExcel = () => {
+  const handleExportStartOrderExcel = async () => {
+    if (isTrampolineCompetition(competition)) {
+      try {
+        setError(''); setSuccess('');
+        const [latestSchedules, latestRuns] = await Promise.all([
+          scheduleService.getSchedules(id, { limit: 1000 }),
+          scheduleService.listTrampolineCombinedRuns(id)
+        ]);
+        const sections = collectTrampolineRounds(latestSchedules.data || [], latestRuns.data || []);
+        if (!sections.length) { setError('暂无已排程的出场顺序可导出。'); return; }
+        const omitted = findUnscheduledTrampolineEntries(latestSchedules.data || [], latestRuns.data || []);
+        if (omitted.length && !window.confirm(`以下项目或场次尚未完整设置日期、时间段和场地，将不会出现在导出表中：\n${omitted.join('、')}\n\n是否继续导出？`)) return;
+        const missingTime = sections.flatMap(section => section.rounds.flatMap(round => !round.time ? round.entries.map(entry => entry.name || '未命名项目') : []));
+        if (missingTime.length && !window.confirm(`以下项目的具体时间缺失或无法识别：\n${missingTime.join('、')}\n\n仍要导出吗？这些项目将显示原填写内容或“时间未填写”。`)) return;
+        const selected = [];
+        for (const gap of findPreparationGaps(sections)) {
+          if (window.confirm(`${gap.date} ${gap.timeSlot} ${gap.court}\n${gap.from}–${gap.to} 相隔 ${gap.minutes} 分钟。\n\n是否在 Excel 中标注为第 ${gap.nextRound} 轮赛前准备活动？\n选择“取消”则不添加该行，继续导出。`)) selected.push(gap.key);
+        }
+        saveTrampolineStartOrderWorkbook(competition, sections, selected);
+        setSuccess('蹦床运动员出场顺序 Excel 已生成并开始下载，请检查时间与打印分页。');
+      } catch (err) { console.error(err); setError(err.message || '出场顺序 Excel 导出失败，请重试。'); }
+      return;
+    }
     let combined;
     try { combined = independentRuns.map(run => combinedRunAsSchedule(run, schedules)); }
     catch (err) { setError(err.message); return; }
