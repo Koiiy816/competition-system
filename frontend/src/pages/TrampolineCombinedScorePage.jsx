@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, Box, Button, CircularProgress, Container, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Container, Typography } from '@mui/material';
 import { LargeTrampolineScoreRows } from './CompetitionScoreEntryPage';
 import scheduleService from '../services/scheduleService';
 import resultService from '../services/resultService';
@@ -86,24 +86,20 @@ export default function TrampolineCombinedScorePage() {
       </Box>
       <Typography sx={{ mb: 2 }}>{run.scheduleDate} {run.timeSlot} {run.exactTime} · {run.court}</Typography>
       <Alert severity="info" sx={{ mb: 2 }}>按下列顺序连续打分，每位选手的成绩保存到其原年龄组。成绩和奖项按年龄及性别分开计算。</Alert>
-      <TableContainer component={Paper}><Table sx={{ minWidth: 1600 }}><TableHead><TableRow>
-        <TableCell>序号</TableCell>{!options.hideParticipantName && <TableCell>姓名</TableCell>}<TableCell>代表队/学校</TableCell><TableCell>检录状态</TableCell><TableCell>套次</TableCell>
-        {(options.judgeLabels || []).map((label, index) => <TableCell key={index} align="center">{label}</TableCell>)}
-        <TableCell align="center">裁判长扣分</TableCell>{chief && <><TableCell align="center">套次得分</TableCell><TableCell align="center">两套总分</TableCell><TableCell align="center">排名</TableCell></>}<TableCell>操作</TableCell>
-      </TableRow></TableHead><TableBody>{groups.map(group => <React.Fragment key={group.schedule._id}>
-        <TableRow><TableCell colSpan={20} sx={{ bgcolor: '#e3f2fd', fontWeight: 'bold' }}>{group.schedule.name} · {run.gender === 'male' ? '男子' : '女子'}</TableCell></TableRow>
+      <Box sx={{ minWidth: 0 }}>{groups.map(group => <Box key={group.schedule._id} component="section" sx={{ mb: 2, minWidth: 0 }}>
+        <Typography variant="h6" sx={{ bgcolor: '#e3f2fd', p: 1.5, mb: 1, borderRadius: 1, overflowWrap: 'anywhere' }}>{group.schedule.name} · {run.gender === 'male' ? '男子' : '女子'}</Typography>
         {group.participants.map(participant => {
           const index = sequence++; const result = results[`${group.schedule._id}:${participant._id}`];
           const status = participant.checkInStatus || (participant.isCheckedIn ? 'checked' : 'not_checked');
           const score = Number(result?.score || 0);
           const eligible = result?.status === 'verified' && score > 0 && !result?.details?.isAbsent && !participant.isTest;
           const rank = eligible ? 1 + group.scores.filter(row => row.status === 'verified' && !row.details?.isAbsent && !row.participant?.isTest && trampolineGenderGroup(row.participant?.gender) === trampolineGenderGroup(participant.gender) && Number(row.score) > score).length : '-';
-          return <LargeTrampolineScoreRows key={participant._id} participant={participant} initialResult={result} scheduleStatus={run.status === 'completed' ? 'completed' : group.schedule.status}
+          return <LargeTrampolineScoreRows key={participant._id} cardLayout participant={participant} initialResult={result} scheduleStatus={run.status === 'completed' ? 'completed' : group.schedule.status}
             canEdit onSave={(pid, data) => save(group.schedule._id, pid, data)} onCheckIn={(p, s) => checkIn(group.schedule._id, p, s)} canCheckIn={run.status !== 'completed'}
             isCheckInUpdating={updating === participant._id} index={index} displayNameContent={participant.name || participant.user?.name || '未知'}
             hideParticipantName={options.hideParticipantName} isChiefOrAdmin={chief} allowedIndex={allowedIndex} judgeCount={7} scoringType="large" currentRank={rank} checkInStatus={status} />;
         })}
-      </React.Fragment>)}</TableBody></Table></TableContainer>
+      </Box>)}</Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mt: 3 }}>
         <Box>{previous && <Button variant="outlined" onClick={() => navigate(scorePagePath(id, previous))}>上一个比赛项目：{previous.name}</Button>}</Box>
         <Box>{next && <Button variant="contained" color="secondary" onClick={() => navigate(scorePagePath(id, next))}>下一个比赛项目：{next.name}</Button>}</Box>

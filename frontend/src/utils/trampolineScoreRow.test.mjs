@@ -60,3 +60,17 @@ test('大网保留两套评分和D分输入，隐藏额外的动作表难度单�
   // 首行 17 格、第二行 11 格，姓名单位等信息合并；不再有两格动作表难度。
   assert.equal((html.match(/<td\b/g) || []).length, 28);
 });
+
+test('合并场次卡片两套动作各有全部评分，普通裁判只能编辑自己的评分', () => {
+  const html = renderToStaticMarkup(React.createElement(compiled.exports.LargeTrampolineScoreRows, {
+    participant: { _id: 'test', name: '测试选手', schoolName: '测试学校' }, displayNameContent: '测试选手',
+    judgeCount: 7, scoringType: 'large', cardLayout: true, index: 0, isChiefOrAdmin: false,
+    allowedIndex: 1, canEdit: true, checkInStatus: 'checked'
+  }));
+  const inputs = html.match(/<input\b[^>]*>/g) || [];
+  assert.equal(inputs.length, 16);
+  assert.equal(inputs.filter(input => !/\bdisabled=/.test(input)).length, 2);
+  assert.ok(html.includes('蹦床1') && html.includes('蹦床2') && html.includes('测试选手'));
+  assert.ok(html.includes('蹦床1 E2 技术') && html.includes('蹦床2 裁判长扣分'));
+  assert.ok(!html.includes('min-width:1600px'));
+});

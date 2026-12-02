@@ -146,7 +146,7 @@ const formatScheduleTime = (schedule) => {
   return schedule?.startTime ? new Date(schedule.startTime).toLocaleDateString() : '';
 };
 
-export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupParticipantId, canEdit, onSave, onCheckIn, canCheckIn, isCheckInUpdating, index, displayNameContent, isChiefOrAdmin, allowedIndex, judgeCount, currentRank, isDuplicateScore, checkInStatus, hideParticipantName, scoringType, routineLabel, showIdentity = true, identityRowSpan = 1, combinedScore }) => {
+export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupParticipantId, canEdit, onSave, onCheckIn, canCheckIn, isCheckInUpdating, index, displayNameContent, isChiefOrAdmin, allowedIndex, judgeCount, currentRank, isDuplicateScore, checkInStatus, hideParticipantName, scoringType, routineLabel, showIdentity = true, identityRowSpan = 1, combinedScore, cardLayout = false }) => {
   const [scores, setScores] = useState(Array(Math.max(5, judgeCount)).fill(''));
   const [deduction, setDeduction] = useState('');
   const [finalScore, setFinalScore] = useState(0);
@@ -249,6 +249,34 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
   const disabled = (isCompleted && !isMakeupTarget) || !canEdit || isLockedForMe || isAbsent || isNotChecked || isMixed;
   
   const renderIndices = Array.from({ length: judgeCount }, (_, index) => index);
+
+  if (cardLayout) {
+    const labels = ['E1 技术', 'E2 技术', 'E3 技术', 'E4 技术', 'D分 难度', 'T分 高度', 'H分 位移'];
+    return <Box component="section" aria-label={routineLabel} sx={{ p: { xs: 1.25, sm: 1.5 }, border: '1px solid', borderColor: 'divider', borderRadius: 1.5, bgcolor: isAbsent ? '#ffebee' : (isNotChecked || isMixed ? '#fffaf0' : 'background.paper'), minWidth: 0 }}>
+      <Typography fontWeight={700} sx={{ mb: 1 }}>{routineLabel}</Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 1 }}>
+        {renderIndices.map(idx => {
+          const isMyField = isChiefOrAdmin || allowedIndex === idx;
+          return <TextField key={idx} label={labels[idx]} size="small" fullWidth
+            value={isMyField ? scores[idx] : '***'} onChange={e => handleScoreChange(idx, e.target.value)}
+            disabled={disabled || !isMyField} inputProps={{ step: '0.01', min: '0', inputMode: 'decimal', 'aria-label': `${routineLabel} ${labels[idx]}` }}
+            sx={{ minWidth: 0, bgcolor: isDirty && isMyField && scores[idx] !== '' ? '#fff8e1' : 'inherit' }} />;
+        })}
+        <TextField label="裁判长扣分" size="small" fullWidth value={isChiefOrAdmin ? deduction : '***'}
+          onChange={e => handleDeductionChange(e.target.value)} disabled={disabled || !isChiefOrAdmin}
+          inputProps={{ min: 0, step: '0.01', inputMode: 'decimal', 'aria-label': `${routineLabel} 裁判长扣分` }} sx={{ minWidth: 0 }} />
+      </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
+        {isChiefOrAdmin && <Typography fontWeight={700} color="primary">套次得分：{isAbsent ? '缺席/弃权' : (finalScore > 0 || (scoringType && (isDirty || initialResult?.details?.scoringType === scoringType)) ? finalScore.toFixed(2) : '-')}</Typography>}
+        {!isAbsent && !isNotChecked && !isMixed && <Button variant="contained" size="small" onClick={handleSave}
+          disabled={disabled || isSaving || (!isDirty && !isChiefOrAdmin && !(allowedIndex === 4 && initialResult?.details?.autoDifficulty && scores[4] !== '' && scores[4] != null))}
+          color={isDirty ? 'warning' : (isChiefOrAdmin && initialResult?.status === 'verified' ? 'success' : 'primary')}>
+          {isSaving ? '保存中…' : (isDirty ? '保存' : (isChiefOrAdmin ? (initialResult?.status === 'verified' ? '已确认' : initialResult?.status === 'pending' ? '确认' : '保存') : (isLockedForMe ? '已锁定' : '保存')))}
+        </Button>}
+        {(isAbsent || isNotChecked || isMixed) && <Typography variant="body2" color={isAbsent ? 'error' : 'warning.main'}>{isAbsent ? '检录已判定缺席' : (isMixed ? '请先统一检录状态' : '请先完成检录')}</Typography>}
+      </Box>
+    </Box>;
+  }
 
   return (
     <TableRow
@@ -412,6 +440,23 @@ export const LargeTrampolineScoreRows = (props) => {
   }), [initialResult, routines]);
   const combinedScore = initialResult?.details?.routines
     ? `${Number(initialResult.score || 0).toFixed(2)}${initialResult.status === 'verified' ? '' : '（待确认）'}` : '待两套评分';
+  if (props.cardLayout) {
+    const checkInMeta = getCheckInStatusMeta(props.checkInStatus);
+    return <Paper variant="outlined" component="article" sx={{ p: { xs: 1.5, sm: 2 }, mb: 2, minWidth: 0 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
+        <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}><Typography fontWeight={700}>{props.index + 1}. {props.displayNameContent} {participant.isTest && <Chip label="测试" size="small" />}</Typography><Typography variant="body2" color="text.secondary">{participant.schoolName || participant.user?.schoolName || '-'}</Typography></Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
+          <Chip size="small" label={checkInMeta.label} color={checkInMeta.color} />
+          {props.canCheckIn && props.checkInStatus === 'not_checked' && <><Button size="small" variant="contained" color="success" disabled={props.isCheckInUpdating} onClick={() => props.onCheckIn(participant, 'checked')}>检录</Button><Button size="small" variant="outlined" color="error" disabled={props.isCheckInUpdating} onClick={() => props.onCheckIn(participant, 'absent')}>缺席</Button></>}
+          {props.canCheckIn && ['checked', 'absent'].includes(props.checkInStatus) && <Button size="small" disabled={props.isCheckInUpdating} onClick={() => props.onCheckIn(participant, 'not_checked')}>{getUndoCheckInLabel(props.checkInStatus)}</Button>}
+        </Box>
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1 }}>
+        {[0, 1].map(index => <ScoreRow {...props} key={index} cardLayout initialResult={rowResults[index]} routineLabel={`蹦床${index + 1}`} onSave={(participantId, data) => onSave(participantId, { ...data, routineIndex: index })} />)}
+      </Box>
+      {props.isChiefOrAdmin && <Typography sx={{ mt: 1.5 }} fontWeight={700}>两套总分：{combinedScore}　 本年龄组排名：{props.currentRank || '-'}</Typography>}
+    </Paper>;
+  }
   return <>{[0, 1].map(index => <ScoreRow {...props} key={index} initialResult={rowResults[index]}
     routineLabel={`蹦床${index + 1}`}
     showIdentity={index === 0} identityRowSpan={2} combinedScore={combinedScore}
