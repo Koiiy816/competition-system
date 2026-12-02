@@ -8,12 +8,16 @@ import competitionService from '../services/competitionService';
 import { useAuth } from '../contexts/AuthContext';
 import { getTrampolineJudgeIndex, getTrampolineScoringOptions } from '../utils/trampolineRegistration';
 import { trampolineGenderGroup } from '../utils/trampolineResultGrouping';
+import { sortScoreNavigation, scorePagePath } from '../utils/combinedRunSort';
 
 export default function TrampolineCombinedScorePage() {
   const { id, runId } = useParams(); const navigate = useNavigate(); const { user } = useAuth();
   const [run, setRun] = useState(null); const [competition, setCompetition] = useState(null);
   const [groups, setGroups] = useState([]); const [results, setResults] = useState({});
   const [error, setError] = useState(''); const [loading, setLoading] = useState(true); const [updating, setUpdating] = useState('');
+  const [resetting, setResetting] = useState(false);
+  const [previous, setPrevious] = useState(null); const [next, setNext] = useState(null);
+  const admin = user?.roles?.includes('admin');
   const chief = user?.roles?.some(role => ['admin', 'chief_referee'].includes(role));
   const allowedIndex = chief ? -1 : getTrampolineJudgeIndex(user, 'large');
   const load = useCallback(async (initial = false) => {
@@ -30,13 +34,20 @@ export default function TrampolineCombinedScorePage() {
         return { schedule: schedule.data, participants, scores: score.data || [] };
       }));
       const comp = initial ? (await competitionService.getScoreContext(id)).data : null;
+      if (initial) {
+        const scheduleList = await scheduleService.getScheduleNavigation(id, current.court);
+        const items = sortScoreNavigation([...(scheduleList.data || []), ...(list.data || []).map(item => ({ ...item, isCombinedRun: true }))], current.court);
+        const index = items.findIndex(item => item.isCombinedRun && String(item._id) === String(runId));
+        setPrevious(index > 0 ? items[index - 1] : null);
+        setNext(index >= 0 && index < items.length - 1 ? items[index + 1] : null);
+      }
       setRun(current); setGroups(data); if (comp) setCompetition(comp);
       setResults(Object.fromEntries(data.flatMap(g => g.scores.map(r => [`${g.schedule._id}:${r.participant?._id || r.participant}`, r]))));
       setError('');
     } catch (e) { setError(e?.response?.data?.message || e.message || '加载失败'); setGroups([]); }
     finally { setLoading(false); }
   }, [id, runId]);
-  useEffect(() => { load(true); const timer = window.setInterval(() => load(), 5000); return () => window.clearInterval(timer); }, [load]);
+  useEffect(() => { setLoading(true); setPrevious(null); setNext(null); load(true); const timer = window.setInterval(() => load(), 5000); return () => window.clearInterval(timer); }, [load]);
   const save = async (scheduleId, participantId, scoreData) => {
     try {
       const response = await resultService.submitScore(id, { scheduleId, participantId, ...scoreData });
@@ -55,6 +66,13 @@ export default function TrampolineCombinedScorePage() {
     try { await scheduleService.updateTrampolineCombinedRunStatus(id, runId, status); await load(); }
     catch (e) { setError(e?.response?.data?.message || e.message || '更新场次状态失败'); }
   };
+  const resetResults = async () => {
+    if (!window.confirm('确定清空本合并场次所有选手的已录入成绩吗？这会删除这些选手在对应年龄赛程的全部分数，并将本合并场次恢复为未结束。其他选手的成绩、报名和检录状态保留；此操作不可恢复。')) return;
+    setResetting(true); setError('');
+    try { const response = await resultService.resetTrampolineCombinedRunResults(id, runId); await load(); window.alert(response.message || '本场成绩已清空'); }
+    catch (e) { setError(e?.response?.data?.message || e.message || '清空成绩失败'); }
+    finally { setResetting(false); }
+  };
   if (loading) return <Container sx={{ mt: 4 }}><CircularProgress /></Container>;
   const options = getTrampolineScoringOptions(competition, groups[0]?.schedule);
   let sequence = 0;
@@ -62,7 +80,10 @@ export default function TrampolineCombinedScorePage() {
     <Button onClick={() => navigate(`/competitions/${id}/score`)}>返回场次选择</Button>
     {error && <Alert severity="error" sx={{ my: 2 }}>{error}</Alert>}
     {run && <><Typography variant="h4" sx={{ my: 2 }}>{run.name} · {run.status === 'completed' ? '已结束' : '进行中'}</Typography>
-      {chief && <Button variant="outlined" onClick={toggleStatus} sx={{ mb: 2 }}>{run.status === 'completed' ? '恢复本合并场次' : '结束本合并场次'}</Button>}
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+        {admin && <Button variant="outlined" color="error" onClick={resetResults} disabled={resetting}>{resetting ? '清空中…' : '清空本场测试成绩'}</Button>}
+        {chief && <Button variant="contained" onClick={toggleStatus}>{run.status === 'completed' ? '恢复本合并场次' : '结束本合并场次'}</Button>}
+      </Box>
       <Typography sx={{ mb: 2 }}>{run.scheduleDate} {run.timeSlot} {run.exactTime} · {run.court}</Typography>
       <Alert severity="info" sx={{ mb: 2 }}>按下列顺序连续打分，每位选手的成绩保存到其原年龄组。成绩和奖项按年龄及性别分开计算。</Alert>
       <TableContainer component={Paper}><Table sx={{ minWidth: 1600 }}><TableHead><TableRow>
@@ -82,6 +103,10 @@ export default function TrampolineCombinedScorePage() {
             isCheckInUpdating={updating === participant._id} index={index} displayNameContent={participant.name || participant.user?.name || '未知'}
             hideParticipantName={options.hideParticipantName} isChiefOrAdmin={chief} allowedIndex={allowedIndex} judgeCount={7} scoringType="large" currentRank={rank} checkInStatus={status} />;
         })}
-      </React.Fragment>)}</TableBody></Table></TableContainer></>}
+      </React.Fragment>)}</TableBody></Table></TableContainer>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mt: 3 }}>
+        <Box>{previous && <Button variant="outlined" onClick={() => navigate(scorePagePath(id, previous))}>上一个比赛项目：{previous.name}</Button>}</Box>
+        <Box>{next && <Button variant="contained" color="secondary" onClick={() => navigate(scorePagePath(id, next))}>下一个比赛项目：{next.name}</Button>}</Box>
+      </Box></>}
   </Container>;
 }

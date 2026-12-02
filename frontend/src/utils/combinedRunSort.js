@@ -39,3 +39,22 @@ export const sortSchedulesWithCombinedRuns = (schedules = []) => {
     return compareCombinedRunSchedules(left, right);
   });
 };
+
+// 场次选择和评分页导航共享同一日期、时段与场地内的顺序。
+export const sortScoreNavigation = (schedules = [], court) => {
+  const slots = { '上午': 1, '下午': 2, '晚上': 3 };
+  const groups = new Map();
+  schedules.filter(item => item.scheduleDate && item.timeSlot && item.court && (!court || item.court === court)).forEach(item => {
+    const key = `${item.scheduleDate}\u0000${item.timeSlot}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  });
+  return [...groups.entries()].sort(([a], [b]) => {
+    const [dateA, slotA] = a.split('\u0000'); const [dateB, slotB] = b.split('\u0000');
+    return dateA.localeCompare(dateB) || (slots[slotA] || 99) - (slots[slotB] || 99);
+  }).flatMap(([, entries]) => sortSchedulesWithCombinedRuns(entries));
+};
+
+export const scorePagePath = (competitionId, item) => item?.isCombinedRun
+  ? `/competitions/${competitionId}/combined-score/${item._id}`
+  : `/competitions/${competitionId}/score/${item._id}`;

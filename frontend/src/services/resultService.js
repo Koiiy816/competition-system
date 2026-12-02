@@ -166,6 +166,7 @@ const resultService = {
     }
   },
 
+  resetTrampolineCombinedRunResults: async (competitionId, runId) => (await api.post(`/competitions/${competitionId}/results/reset-trampoline-combined-run-results`, { runId }, { skipMutationConfirmation: true })).data,
   resetScheduleResults: async (competitionId, scheduleId) => {
     try {
       const response = await api.post(`/competitions/${competitionId}/results/reset-schedule-results`, { scheduleId });

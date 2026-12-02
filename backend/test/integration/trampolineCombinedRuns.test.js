@@ -40,8 +40,17 @@ test('合并场次保留原赛程、按选择顺序保存并向原年龄组录�
     for (const schedule of schedules) assert.equal((await Schedule.findById(schedule.id)).participants.length, 2);
     assert.equal((await f.request(`${path}/${run._id}/status`, { method: 'PUT', role: 'admin', body: { status: 'completed' } })).status, 200);
     assert.equal((await f.request(`/competitions/${competition.id}/results/submit`, { role: 'admin', method: 'POST', body: { scheduleId: schedules[0].id, participantId: people[0].id, routineIndex: 0, scores: [6, 7, 8, 9, 1, 10, 0] } })).status, 409);
+    await Result.create({ competition: competition._id, schedule: schedules[0]._id, participant: people[1]._id, score: 20, submittedBy: f.users.admin._id });
+    const resetPath = `/competitions/${competition.id}/results/reset-trampoline-combined-run-results`;
+    assert.equal((await f.request(resetPath, { method: 'POST', role: 'organization', body: { runId: run._id } })).status, 403);
+    const reset = await f.request(resetPath, { method: 'POST', role: 'admin', body: { runId: run._id } });
+    assert.equal(reset.status, 200, JSON.stringify(reset.body));
+    assert.equal(reset.body.data.resetCount, 2);
+    assert.equal(await Result.countDocuments({ competition: competition._id, participant: people[1]._id }), 1);
+    assert.equal(await Result.countDocuments({ competition: competition._id, participant: { $in: [people[0]._id, people[2]._id] } }), 0);
+    assert.equal((await f.request(path, { role: 'admin' })).body.data[0].status, 'scheduled');
     assert.equal((await f.request(`${path}/${run._id}/status`, { method: 'PUT', role: 'admin', body: { status: 'scheduled' } })).status, 200);
     assert.equal((await f.request(`${path}/${run._id}`, { method: 'DELETE', role: 'admin' })).status, 200);
-    assert.equal(await Result.countDocuments({ competition: competition._id }), 2);
+    assert.equal(await Result.countDocuments({ competition: competition._id }), 1);
   } finally { await f.close(); }
 });

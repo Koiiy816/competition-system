@@ -94,6 +94,7 @@ router.post(
   [auth, authorize('admin'), [check('scheduleId', '赛程ID是必填项').not().isEmpty()]],
   resultController.resetScheduleResults
 );
+router.post('/reset-trampoline-combined-run-results', auth, authorize('admin'), resultController.resetTrampolineCombinedRunResults);
 
 // @route   POST api/competitions/:competitionId/results/publish-diving-round
 // @desc    Chief referee confirms a completed diving round for public scoreboard display

@@ -407,6 +407,26 @@ exports.resetScheduleResults = async (req, res, next) => {
   }
 };
 
+// 合并场次只清除其明确列出的“原赛程＋选手”成绩，不影响同年龄组的其他性别。
+exports.resetTrampolineCombinedRunResults = async (req, res, next) => {
+  const locked = [];
+  let unlockRun;
+  try {
+    unlockRun = await acquireCollectiveLock(`trampoline-runs:${req.params.competitionId}`);
+    const CombinedRun = require('../models/TrampolineCombinedRun');
+    const run = await CombinedRun.findOne({ _id: req.body.runId, competition: req.params.competitionId });
+    if (!run) return res.status(404).json({ success: false, message: '未找到对应合并场次' });
+    if (!run.groups.length || run.groups.some(group => !group.participants.length)) return res.status(409).json({ success: false, message: '场次名单不完整，请先核对' });
+    const keys = [...new Set(run.groups.flatMap(group => group.participants.map(id => `${group.schedule}_${id}`)))].sort();
+    for (const key of keys) { await acquireLock(key); locked.push(key); }
+    const deleted = await Result.deleteMany({ competition: req.params.competitionId, $or: run.groups.map(group => ({ schedule: group.schedule, participant: { $in: group.participants } })) });
+    if (run.status !== 'scheduled') { run.status = 'scheduled'; await run.save(); }
+    for (const group of run.groups) broadcastScoreEvent(req.params.competitionId, String(group.schedule), 'scores-reset', { participantIds: group.participants.map(String) });
+    res.json({ success: true, data: { resetCount: deleted.deletedCount }, message: `已清空本合并场次 ${deleted.deletedCount} 条成绩` });
+  } catch (error) { next(error); }
+  finally { locked.reverse().forEach(releaseLock); if (unlockRun) unlockRun(); }
+};
+
 function calculateFinalScore(scores, deduction, judgeCount) {
   const activeScores = scores.slice(0, judgeCount).filter(score => score > 0);
   if (activeScores.length === 0) return 0;

@@ -13,7 +13,7 @@ import * as XLSX from 'xlsx';
 import competitionService from '../services/competitionService';
 import scheduleService from '../services/scheduleService';
 import resultService from '../services/resultService';
-import { sortSchedulesWithCombinedRuns } from '../utils/combinedRunSort';
+import { sortScoreNavigation, scorePagePath } from '../utils/combinedRunSort';
 import { trampolineGenderGroup } from '../utils/trampolineResultGrouping';
 import { useAuth } from '../contexts/AuthContext';
 import PrintPreviewModal from '../components/PrintPreviewModal';
@@ -634,6 +634,9 @@ const CompetitionScoreEntryPage = () => {
               if (eventLine === 'event: score-updated' && payload.participantId && payload.result) {
                 setResults((current) => ({ ...current, [payload.participantId]: payload.result }));
               }
+              if (eventLine === 'event: scores-reset') {
+                setResults(current => { const next = { ...current }; (payload.participantIds || []).forEach(id => delete next[id]); return next; });
+              }
               if (eventLine === 'event: check-in-updated') {
                 const updates = new Map((payload.updates || []).map((entry) => [String(entry._id), entry]));
                 setParticipants((current) => current.map((participant) => {
@@ -844,25 +847,9 @@ const CompetitionScoreEntryPage = () => {
         const currentCourt = schedRes.data.court || '一号场地';
         const allSchedRes = await scheduleService.getScheduleNavigation(id, currentCourt);
         if (allSchedRes && allSchedRes.data) {
-          const allSchedules = allSchedRes.data;
-          const schedulesBySlot = new Map();
-          allSchedules.forEach((item) => {
-            const key = `${item.scheduleDate || ''}\u0000${item.timeSlot || ''}`;
-            if (!schedulesBySlot.has(key)) schedulesBySlot.set(key, []);
-            schedulesBySlot.get(key).push(item);
-          });
-
-          // 先按日期、时间段，再在同一时间段内保持合并出场项目的连续顺序。
-          const timeSlotOrder = { '上午': 1, '下午': 2, '晚上': 3 };
-          const courtSchedules = [...schedulesBySlot.entries()]
-            .sort(([left], [right]) => {
-              const [leftDate, leftSlot] = left.split('\u0000');
-              const [rightDate, rightSlot] = right.split('\u0000');
-              return new Date(leftDate || 0) - new Date(rightDate || 0)
-                || (timeSlotOrder[leftSlot] || 99) - (timeSlotOrder[rightSlot] || 99);
-            })
-            .flatMap(([, slotSchedules]) => sortSchedulesWithCombinedRuns(slotSchedules));
-          
+          const combined = isTrampolineCompetition(compRes?.data)
+            ? (await scheduleService.listTrampolineCombinedRuns(id)).data.map(run => ({ ...run, isCombinedRun: true })) : [];
+          const courtSchedules = sortScoreNavigation([...allSchedRes.data, ...combined], currentCourt);
           const currentIndex = courtSchedules.findIndex(s => s._id === scheduleId);
           if (currentIndex !== -1 && currentIndex < courtSchedules.length - 1) {
             setNextSchedule(courtSchedules[currentIndex + 1]);
@@ -1173,14 +1160,14 @@ const CompetitionScoreEntryPage = () => {
             >
               成绩打印
             </Button>}
-            <Button 
+            {!isTrampolineCompetition(competition) && <Button
               variant="outlined" 
               startIcon={<DownloadIcon />} 
               onClick={handleExportScoreSheetExcel}
               sx={{ mr: 1 }}
             >
               导出 Excel
-            </Button>
+            </Button>}
             {isAdmin && schedule?.scoringMode === 'diving' && !isStrengthSchedule(schedule) && <Button
               variant="outlined"
               color="warning"
@@ -1323,7 +1310,7 @@ const CompetitionScoreEntryPage = () => {
                 <Button 
                   variant="outlined" 
                   color="primary"
-                  onClick={() => navigate(`/competitions/${id}/score/${prevSchedule._id}`)}
+                  onClick={() => navigate(scorePagePath(id, prevSchedule))}
                   sx={{ px: 4, py: 1.5, fontSize: '1.1rem', fontWeight: 'bold', boxShadow: 1 }}
                 >
                   上一个比赛项目：{getScheduleDisplayName(competition, prevSchedule)}
@@ -1335,7 +1322,7 @@ const CompetitionScoreEntryPage = () => {
                 <Button 
                   variant="contained" 
                   color="secondary"
-                  onClick={() => navigate(`/competitions/${id}/score/${nextSchedule._id}`)}
+                  onClick={() => navigate(scorePagePath(id, nextSchedule))}
                   sx={{ px: 4, py: 1.5, fontSize: '1.1rem', fontWeight: 'bold', boxShadow: 3 }}
                 >
                   下一个比赛项目：{getScheduleDisplayName(competition, nextSchedule)}
