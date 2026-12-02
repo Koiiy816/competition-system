@@ -190,7 +190,9 @@ const MainLayout = () => {
       }
 
       if (user.roles.some((role) => ['chief_referee', 'referee'].includes(role)) || (user.roles.includes('organization') && hasDivingAccess)) {
-        pages.push({ title: '补录跳水动作表', path: '/diving-action-plans' });
+        if (!user.roles.some((role) => ['chief_referee', 'referee'].includes(role))) {
+          pages.push({ title: '补录跳水动作表', path: '/diving-action-plans' });
+        }
         pages.push({ title: '跳水难度系数表', path: '/diving-difficulties' });
       }
 
