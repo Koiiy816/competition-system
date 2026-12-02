@@ -59,8 +59,21 @@ test('混排 Excel 保持跨年龄组顺序并显示各自组别', () => {
   const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
   const text = rows.map(row => row.join(' ')).join('\n');
   assert.ok(text.indexOf('甲') < text.indexOf('丙') && text.indexOf('丙') < text.indexOf('乙'));
-  assert.equal(rows.filter(row => row[1] === 'U14组').length, 2);
-  assert.equal(rows.filter(row => row[1] === 'U8组').length, 1);
+  assert.equal(rows.filter(row => row[1] === 'U14/U8组').length, 1);
+  assert.match(text, /男子3人（按出场顺序）/);
+  assert.match(text, /甲（U14）/);
+  assert.match(text, /丙（U8）/);
+  assert.match(text, /乙（U14）/);
+});
+
+test('混排名单超过六人时按从左到右、从上到下延续', () => {
+  const schedules = [{ _id: 'a', name: 'U14组 大网个人', participants: Array.from({ length: 4 }, (_, i) => ({ _id: `a${i}`, name: `甲${i}` })) }, { _id: 'b', name: 'U8组 大网个人', participants: Array.from({ length: 4 }, (_, i) => ({ _id: `b${i}`, name: `乙${i}` })) }];
+  const order = Array.from({ length: 8 }, (_, i) => ({ schedule: i % 2 ? 'b' : 'a', participant: `${i % 2 ? 'b' : 'a'}${Math.floor(i / 2)}` }));
+  const run = { name: '男子混排', gender: 'male', scheduleDate: '2026-12-06', timeSlot: '下午', court: '一号', exactTime: '14:30-15:10', orderMode: 'mixed', groups: schedules.map(s => ({ schedule: s._id, participants: s.participants.map(p => p._id) })), performanceOrder: order };
+  const sheet = makeTrampolineStartOrderWorkbook({}, collectTrampolineRounds(schedules, [run])).Sheets['运动员出场顺序'];
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+  const names = rows.flatMap(row => row.slice(3, 9)).filter(value => /^(甲|乙)\d/.test(value));
+  assert.deepEqual(names, ['甲0（U14）', '乙0（U8）', '甲1（U14）', '乙1（U8）', '甲2（U14）', '乙2（U8）', '甲3（U14）', '乙3（U8）']);
 });
 
 test('相同时段合并为一轮，队伍人数来源于队员，已合并选手不重复', () => {

@@ -101,14 +101,17 @@ export function makeTrampolineStartOrderWorkbook(competition, sections, selected
       for (const entry of round.entries) {
         const groups = [];
         if (entry.isCombinedRun && entry.orderMode === 'mixed') {
+          const mixedPeople = [];
+          const ageGroups = [];
           for (const item of getCombinedRunOrder(entry)) {
             const group = entry.groups.find(g => idOf(g.schedule) === item.schedule);
             const person = group?.roster.find(p => idOf(p) === item.participant);
             if (!person) throw new Error(`“${entry.name}”的混排名单已变更，请先核对场次`);
-            const previous = groups[groups.length - 1];
-            if (previous?.schedule === item.schedule) previous.participants.push(person);
-            else groups.push({ schedule: item.schedule, name: group.displayName, participants: [person], mixed: true });
+            const age = ageName(group.displayName) || '未注明组别';
+            if (!ageGroups.includes(age)) ageGroups.push(age);
+            mixedPeople.push({ ...person, displayAge: age.replace(/组$/, '') });
           }
+          groups.push({ name: ageGroups.map(age => age.replace(/组$/, '')).join('/') + '组', participants: mixedPeople, mixed: true });
         } else if (entry.isCombinedRun) {
           for (const group of entry.groups || []) {
             groups.push({ name: group.displayName || '', participants: group.roster || [] });
@@ -116,7 +119,7 @@ export function makeTrampolineStartOrderWorkbook(competition, sections, selected
         } else groups.push({ name: entry.name, participants: entry.participants || [] });
         for (const group of groups) {
           const people = group.participants, start = rows.length, team = /蹦床操/.test(String(group.name)) || people.some(isTeam);
-          const age = ageName(group.name) || (team ? '蹦床操' : '未注明');
+          const age = group.mixed ? group.name : ageName(group.name) || (team ? '蹦床操' : '未注明');
           const event = team ? '蹦床操' : `${genderLabel(entry.gender) || (/女子|女/.test(group.name) ? '女子' : /男子|男/.test(group.name) ? '男子' : '')}${/小网/.test(group.name) ? '小网' : /大网/.test(group.name) || entry.isCombinedRun ? '大网' : '个人'}`;
           if (team) {
             if (!people.length) { const r = push(['', age, event, '暂无已编排队伍']); merge(r, 3, r, 8); }
@@ -126,8 +129,8 @@ export function makeTrampolineStartOrderWorkbook(competition, sections, selected
               const r = push(['', i ? '' : age, i ? '' : event, `${i + 1}. ${name}${members ? `  ${members}人` : '（人数未填写）'}`]); merge(r, 3, r, 8);
             });
           } else {
-            const first = push(['', age, event, group.mixed ? `${genderLabel(entry.gender) || ''}出场选手：` : `${genderLabel(entry.gender) || ''}${people.length}人：`]); merge(first, 3, first, 8);
-            for (let i = 0; i < people.length; i += 6) push(['', '', '', ...people.slice(i, i + 6).map(p => p.name || p.user?.name || '未命名')]);
+            const first = push(['', age, event, `${genderLabel(entry.gender) || ''}${people.length}人${group.mixed ? '（按出场顺序）' : ''}：`]); merge(first, 3, first, 8);
+            for (let i = 0; i < people.length; i += 6) push(['', '', '', ...people.slice(i, i + 6).map(p => `${p.name || p.user?.name || '未命名'}${group.mixed ? `（${p.displayAge}）` : ''}`)]);
           }
           const end = rows.length - 1; merge(start, 1, end, 1); merge(start, 2, end, 2);
         }
