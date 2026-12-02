@@ -14,6 +14,13 @@ const hasManagementPermission = () => {
  * @namespace scheduleService
  */
 const scheduleService = {
+  listTrampolineCombinedRuns: async (competitionId) => (await api.get(`/competitions/${competitionId}/schedules/trampoline-large-combined-runs`)).data,
+  saveTrampolineCombinedRun: async (competitionId, run, runId) => (await (runId
+    ? api.put(`/competitions/${competitionId}/schedules/trampoline-large-combined-runs/${runId}`, run)
+    : api.post(`/competitions/${competitionId}/schedules/trampoline-large-combined-runs`, run))).data,
+  deleteTrampolineCombinedRun: async (competitionId, runId) => (await api.delete(`/competitions/${competitionId}/schedules/trampoline-large-combined-runs/${runId}`, { skipMutationConfirmation: true })).data,
+  updateTrampolineCombinedRunStatus: async (competitionId, runId, status) => (await api.put(`/competitions/${competitionId}/schedules/trampoline-large-combined-runs/${runId}/status`, { status }, { skipMutationConfirmation: true })).data,
+  updateTrampolineCombinedRunPlacement: async (competitionId, runId, placement) => (await api.put(`/competitions/${competitionId}/schedules/trampoline-large-combined-runs/${runId}/placement`, placement, { skipMutationConfirmation: true })).data,
   splitCollectiveSchedule: async (competitionId, scheduleId, batches) => {
     try {
       const response = await api.post(`/competitions/${competitionId}/schedules/${scheduleId}/collective-batches`, { batches });

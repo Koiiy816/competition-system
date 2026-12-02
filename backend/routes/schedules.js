@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router({ mergeParams: true });
 const { check } = require('express-validator');
 const scheduleController = require('../controllers/scheduleController');
+const trampolineCombinedRunController = require('../controllers/trampolineCombinedRunController');
 const { protect: auth, authorize } = require('../middlewares/authMiddleware');
 
 // @route   GET api/competitions/:competitionId/schedules
@@ -37,6 +38,14 @@ router.post('/import-excel', auth, authorize('admin', 'chief_referee'), schedule
 // 集体项目名单先预览，确认后仅更新对应集体赛程的队伍名单。
 router.post('/collective-roster-preview', auth, authorize('admin', 'chief_referee'), scheduleController.previewCollectiveRosterImport);
 router.post('/import-collective-roster', auth, authorize('admin', 'chief_referee'), scheduleController.importCollectiveRoster);
+
+// 蹦床大网：现场按男／女合并出场，成绩仍保留在各年龄组。
+router.get('/trampoline-large-combined-runs', auth, authorize('admin', 'organization', 'referee', 'chief_referee', 'spectator', 'checkin_clerk'), trampolineCombinedRunController.list);
+router.post('/trampoline-large-combined-runs', auth, authorize('admin', 'chief_referee'), trampolineCombinedRunController.save);
+router.put('/trampoline-large-combined-runs/:runId/status', auth, authorize('admin', 'chief_referee'), trampolineCombinedRunController.updateStatus);
+router.put('/trampoline-large-combined-runs/:runId/placement', auth, authorize('admin', 'chief_referee'), trampolineCombinedRunController.updatePlacement);
+router.put('/trampoline-large-combined-runs/:runId', auth, authorize('admin', 'chief_referee'), trampolineCombinedRunController.save);
+router.delete('/trampoline-large-combined-runs/:runId', auth, authorize('admin', 'chief_referee'), trampolineCombinedRunController.remove);
 
 router.post('/:id/collective-batches', auth, authorize('admin', 'chief_referee'), scheduleController.splitCollectiveSchedule);
 

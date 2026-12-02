@@ -42,21 +42,19 @@ import {
   ListItemSecondaryAction,
   Checkbox,
 } from '@mui/material';
-import {
-  Search as SearchIcon,
-  FilterList as FilterListIcon,
-  EmojiEvents as EmojiEventsIcon,
-  Verified as VerifiedIcon,
-  Error as ErrorIcon,
-  Flag as FlagIcon,
-  Edit as EditIcon, // 导入编辑图标
-  Delete as DeleteIcon,
-  Add as AddIcon,
-  Settings as SettingsIcon,
-  Print as PrintIcon,
-  Download as DownloadIcon,
-  PresentToAll as PresentToAllIcon
-} from '@mui/icons-material';
+import SearchIcon from '@mui/icons-material/Search';
+import FilterListIcon from '@mui/icons-material/FilterList';
+import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
+import VerifiedIcon from '@mui/icons-material/Verified';
+import ErrorIcon from '@mui/icons-material/Error';
+import FlagIcon from '@mui/icons-material/Flag';
+import EditIcon from '@mui/icons-material/Edit';
+import DeleteIcon from '@mui/icons-material/Delete';
+import AddIcon from '@mui/icons-material/Add';
+import SettingsIcon from '@mui/icons-material/Settings';
+import PrintIcon from '@mui/icons-material/Print';
+import DownloadIcon from '@mui/icons-material/Download';
+import PresentToAllIcon from '@mui/icons-material/PresentToAll';
 import * as XLSX from 'xlsx';
 import resultService from '../services/resultService';
 import competitionService from '../services/competitionService';
@@ -70,6 +68,8 @@ import { isStrengthResult, rankStrengthEntries } from '../utils/strengthRanking'
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition, usesPrizeLevelAwards } from '../utils/awardRules';
 import { getResultPrintCourts } from '../utils/resultPrintCourts';
 import { getResultProjectStatus, mergeResultScheduleUpdates } from '../utils/resultProjectStatus';
+import { isTrampolineCompetition } from '../utils/competitionType';
+import { trampolineResultGroupName } from '../utils/trampolineResultGrouping';
 
 // 标签面板组件
 function TabPanel(props) {
@@ -374,6 +374,7 @@ const ResultsPage = () => {
   const [processedData, setProcessedData] = useState({ groupedResults: {}, teamRankings: [] });
   const [competitions, setCompetitions] = useState([]);
   const [schedules, setSchedules] = useState([]); // 赛程列表，用于配置合并项
+  const [trampolineRuns, setTrampolineRuns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const resultsVersionRef = useRef('');
@@ -455,7 +456,8 @@ const ResultsPage = () => {
 
   // 获取特定项目所在的场地
   const getCourtForSchedule = (scheduleName) => {
-    let sched = schedules.find(s => s.name === scheduleName);
+    const sourceName = String(scheduleName || '').replace(/ · (男子|女子|性别待核实)$/, '');
+    let sched = schedules.find(s => s.name === sourceName);
     if (sched && sched.court) return sched.court;
 
     // 如果是合并项目，尝试找它的子项目所在的场地
@@ -477,7 +479,7 @@ const ResultsPage = () => {
   };
 
   const renderProjectStatus = (scheduleName) => {
-    const completed = getResultProjectStatus(scheduleName, schedules, competitions.find(competition => competition._id === filters.competitionId)) === 'completed';
+    const completed = getResultProjectStatus(scheduleName, schedules, competitions.find(competition => competition._id === filters.competitionId), trampolineRuns) === 'completed';
     const label = completed ? '已结束' : '进行中';
     return <Tooltip title={completed ? '本项目所有场次已结束' : '本项目尚未全部结束，成绩可能继续更新'}>
       <Chip role="status" aria-label={`项目状态：${label}`} label={label} size="small" variant="outlined" color={completed ? 'success' : 'warning'}
@@ -591,10 +593,15 @@ const ResultsPage = () => {
           if (cancelled) return;
           setResults(resultsRes.data || []);
           setSchedules(schedulesRes.data || []);
+          if (isTrampolineCompetition(competitions.find(c => c._id === filters.competitionId))) {
+            const runs = await scheduleService.listTrampolineCombinedRuns(filters.competitionId);
+            if (!cancelled) setTrampolineRuns(runs.data || []);
+          } else setTrampolineRuns([]);
           resultsVersionRef.current = versionRes?.data?.version || '';
         } else {
           setResults([]);
           setSchedules([]);
+          setTrampolineRuns([]);
           resultsVersionRef.current = '';
         }
       } catch (error) {
@@ -631,6 +638,10 @@ const ResultsPage = () => {
         } else {
           console.error('Schedule status refresh failed:', scheduleResponse.reason);
         }
+        if (isTrampolineCompetition(competitions.find(c => c._id === filters.competitionId))) {
+          const runs = await scheduleService.listTrampolineCombinedRuns(filters.competitionId);
+          if (!cancelled) setTrampolineRuns(runs.data || []);
+        }
         if (versionResponse.status === 'rejected') throw versionResponse.reason;
         const version = versionResponse.value?.data?.version || '';
         if (version !== resultsVersionRef.current) {
@@ -657,8 +668,11 @@ const ResultsPage = () => {
     }
 
     // 按比赛项目（赛程）分组成绩
+    const currentCompetition = competitions.find(c => c._id === filters.competitionId);
     const grouped = results.reduce((groups, result) => {
-      const scheduleName = getRankingProjectName(result.schedule);
+      const originalName = getRankingProjectName(result.schedule);
+      const scheduleName = isTrampolineCompetition(currentCompetition)
+        ? trampolineResultGroupName(result, originalName) : originalName;
       if (!groups[scheduleName]) {
         groups[scheduleName] = [];
       }
@@ -667,7 +681,6 @@ const ResultsPage = () => {
     }, {});
 
     // 处理基于新 Schema 的智能合并项
-    const currentCompetition = competitions.find(c => c._id === filters.competitionId);
     if (currentCompetition && currentCompetition.events) {
       currentCompetition.events.forEach(eventConfig => {
         if (eventConfig.isCombinedEvent && eventConfig.subEvents && eventConfig.subEvents.length > 0) {
@@ -1314,7 +1327,8 @@ const ResultsPage = () => {
 
   const handlePrint = (scheduleName, scheduleResults, divingPrintType = 'rank') => {
     const selectedCompetition = competitions.find(c => c._id === filters.competitionId);
-    const projectSchedules = schedules.filter(schedule => getRankingProjectName(schedule) === scheduleName);
+    const sourceName = String(scheduleName || '').replace(/ · (男子|女子|性别待核实)$/, '');
+    const projectSchedules = schedules.filter(schedule => getRankingProjectName(schedule) === sourceName);
     const sourceSchedule = projectSchedules[0] || scheduleResults.find(result => !result.participant?.isTest && result.schedule)?.schedule;
     const courts = getResultPrintCourts(scheduleResults, projectSchedules);
 

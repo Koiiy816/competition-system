@@ -30,6 +30,7 @@ import CompetitionScheduleManagementPage from './pages/CompetitionScheduleManage
 import CompetitionScheduleDetailPage from './pages/CompetitionScheduleDetailPage';
 import CompetitionScorePage from './pages/CompetitionScorePage';
 import CompetitionScoreEntryPage from './pages/CompetitionScoreEntryPage';
+import TrampolineCombinedScorePage from './pages/TrampolineCombinedScorePage';
 import CheckInPage from './pages/CheckInPage';
 import CompetitionCheckInPage from './pages/CompetitionCheckInPage';
 import CompetitionCheckInEntryPage from './pages/CompetitionCheckInEntryPage';
@@ -209,6 +210,10 @@ function App() {
           }>
             <Route index element={<CompetitionScoreEntryPage />} />
           </Route>
+
+          <Route path="/competitions/:id/combined-score/:runId" element={
+            <ProtectedRoute allowedRoles={['admin', 'chief_referee', 'referee']}><MainLayout /></ProtectedRoute>
+          }><Route index element={<TrampolineCombinedScorePage />} /></Route>
 
           <Route path="/checkin" element={
             <ProtectedRoute allowedRoles={['admin', 'chief_referee', 'checkin_clerk']}>

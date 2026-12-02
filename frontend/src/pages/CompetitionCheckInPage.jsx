@@ -23,6 +23,7 @@ import {
 import PersonSearchIcon from '@mui/icons-material/PersonSearch';
 import scheduleService from '../services/scheduleService';
 import { compareCourts } from '../utils/courtSort';
+import { sortSchedulesWithCombinedRuns } from '../utils/combinedRunSort';
 
 const normalizeCheckInStatus = (participant) => {
   if (!participant) return 'not_checked';
@@ -141,9 +142,7 @@ const CompetitionCheckInPage = () => {
     return <Container sx={{ mt: 4 }}><Alert severity="error">{error}</Alert></Container>;
   }
 
-  const assigned = schedules
-    .filter(s => s.scheduleDate && s.timeSlot && s.court)
-    .sort((a, b) => (a.order || 0) - (b.order || 0));
+  const assigned = sortSchedulesWithCombinedRuns(schedules.filter(s => s.scheduleDate && s.timeSlot && s.court));
   const timeSlots = ['上午', '下午', '晚上'];
   const courts = [...new Set(assigned.map(s => s.court))].sort(compareCourts);
   const hasMultipleCourts = courts.length > 1;

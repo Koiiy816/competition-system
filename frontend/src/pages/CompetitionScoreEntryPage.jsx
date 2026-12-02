@@ -13,12 +13,15 @@ import * as XLSX from 'xlsx';
 import competitionService from '../services/competitionService';
 import scheduleService from '../services/scheduleService';
 import resultService from '../services/resultService';
+import { sortSchedulesWithCombinedRuns } from '../utils/combinedRunSort';
+import { trampolineGenderGroup } from '../utils/trampolineResultGrouping';
 import { useAuth } from '../contexts/AuthContext';
 import PrintPreviewModal from '../components/PrintPreviewModal';
 import { calculateDivingDiveScore } from '../utils/divingScoring';
 import { getScheduleDisplayName, getTrampolineScoringOptions, calculateTrampolineScore, getTrampolineJudgeIndex } from '../utils/trampolineRegistration';
 import { getTrampolineRoutineD } from '../utils/trampolinePlan';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition } from '../utils/awardRules';
+import { isTrampolineCompetition } from '../utils/competitionType';
 
 const normalizeCheckInStatus = (participant) => {
   if (!participant) return 'not_checked';
@@ -842,20 +845,23 @@ const CompetitionScoreEntryPage = () => {
         const allSchedRes = await scheduleService.getScheduleNavigation(id, currentCourt);
         if (allSchedRes && allSchedRes.data) {
           const allSchedules = allSchedRes.data;
-          const courtSchedules = allSchedules;
-          
-          // 按日期、时间段、排序号依次排序
-          const timeSlotOrder = { '上午': 1, '下午': 2, '晚上': 3 };
-          courtSchedules.sort((a, b) => {
-            if (a.scheduleDate !== b.scheduleDate) {
-              return new Date(a.scheduleDate || 0) - new Date(b.scheduleDate || 0);
-            }
-            const slotA = timeSlotOrder[a.timeSlot] || 99;
-            const slotB = timeSlotOrder[b.timeSlot] || 99;
-            if (slotA !== slotB) return slotA - slotB;
-            
-            return (a.order || 0) - (b.order || 0);
+          const schedulesBySlot = new Map();
+          allSchedules.forEach((item) => {
+            const key = `${item.scheduleDate || ''}\u0000${item.timeSlot || ''}`;
+            if (!schedulesBySlot.has(key)) schedulesBySlot.set(key, []);
+            schedulesBySlot.get(key).push(item);
           });
+
+          // 先按日期、时间段，再在同一时间段内保持合并出场项目的连续顺序。
+          const timeSlotOrder = { '上午': 1, '下午': 2, '晚上': 3 };
+          const courtSchedules = [...schedulesBySlot.entries()]
+            .sort(([left], [right]) => {
+              const [leftDate, leftSlot] = left.split('\u0000');
+              const [rightDate, rightSlot] = right.split('\u0000');
+              return new Date(leftDate || 0) - new Date(rightDate || 0)
+                || (timeSlotOrder[leftSlot] || 99) - (timeSlotOrder[rightSlot] || 99);
+            })
+            .flatMap(([, slotSchedules]) => sortSchedulesWithCombinedRuns(slotSchedules));
           
           const currentIndex = courtSchedules.findIndex(s => s._id === scheduleId);
           if (currentIndex !== -1 && currentIndex < courtSchedules.length - 1) {
@@ -1039,7 +1045,7 @@ const CompetitionScoreEntryPage = () => {
       const res = results[p._id];
       const isAbsent = isParticipantAbsent(p, res);
       const score = getResultScore(res);
-      return { id: p._id, score, isAbsent };
+      return { id: p._id, score, isAbsent, gender: trampolineGenderGroup(p.gender) };
     });
     
     // 按分数降序排列
@@ -1059,26 +1065,20 @@ const CompetitionScoreEntryPage = () => {
     });
     
     const ranks = {};
-    let currentRank = 1;
-    let currentScore = -1;
+    const rankStates = new Map();
     
-    sorted.forEach((item, index) => {
+    sorted.forEach((item) => {
       if (item.isAbsent || item.score === 0) {
         ranks[item.id] = '-';
         return;
       }
-      if (index === 0) {
-        ranks[item.id] = currentRank;
-        currentScore = item.score;
-      } else {
-        if (item.score === currentScore && !strength) {
-          ranks[item.id] = currentRank;
-        } else {
-          currentRank = index + 1;
-          ranks[item.id] = currentRank;
-          currentScore = item.score;
-        }
-      }
+      const group = scoringType === 'large' ? item.gender : 'all';
+      const state = rankStates.get(group) || { count: 0, rank: 0, score: null };
+      state.count += 1;
+      if (state.score !== item.score || strength) state.rank = state.count;
+      state.score = item.score;
+      ranks[item.id] = state.rank;
+      rankStates.set(group, state);
     });
 
     // 给测试人员手动分配 '-' 作为排名
@@ -1151,7 +1151,7 @@ const CompetitionScoreEntryPage = () => {
             </Typography>
           </Box>
           <Box>
-            {schedule?.scoringMode === 'diving' && isStrengthSchedule(schedule) ? <>
+            {isTrampolineCompetition(competition) ? null : schedule?.scoringMode === 'diving' && isStrengthSchedule(schedule) ? <>
               <Button variant="outlined" startIcon={<PrintIcon />} onClick={() => handlePrint('detail')} sx={{ mr: 1 }}>
                 明细成绩公告
               </Button>

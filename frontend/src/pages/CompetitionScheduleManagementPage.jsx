@@ -28,6 +28,8 @@ import participantService from '../services/participantService';
 import { useAuth } from '../contexts/AuthContext';
 import DivingStartOrderPrint from '../components/DivingStartOrderPrint';
 import CollectiveSplitDialog from '../components/CollectiveSplitDialog';
+import TrampolineCombinedRuns from '../components/TrampolineCombinedRuns';
+import { combinedRunAsSchedule } from '../utils/trampolineCombinedRunRoster';
 import { getSportType, isDivingCompetition, isTrampolineCompetition } from '../utils/competitionType';
 import { getScheduleDisplayName } from '../utils/trampolineRegistration';
 
@@ -279,6 +281,8 @@ const ScheduleCard = memo(({ schedule, competition, competitionId, isAdminOrOrga
         </Box>
         
         <Box sx={{ mb: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          {schedule.combinedRunName && <Chip size="small" color="secondary" label={`${schedule.combinedRunName} · 第${schedule.combinedRunOrder || 1}组`} />}
+          {schedule.resultGender && schedule.resultGender !== 'mixed' && <Chip size="small" label={schedule.resultGender === 'male' ? '男子成绩组' : '女子成绩组'} />}
           {isTrampolineCompetition(competition) && (!schedule.scheduleDate || !schedule.timeSlot || !schedule.court) && <Chip size="small" label="待编排" variant="outlined" />}
           {schedule.scheduleDate && <Chip size="small" label={schedule.scheduleDate} />}
           {schedule.timeSlot && <Chip size="small" label={schedule.timeSlot} color="secondary" />}
@@ -392,6 +396,7 @@ const CompetitionScheduleManagementPage = () => {
   const [projectCandidateSearch, setProjectCandidateSearch] = useState('');
   const [selectedProjectParticipantIds, setSelectedProjectParticipantIds] = useState([]);
   const [newProject, setNewProject] = useState({ name: '', scheduleDate: '', timeSlot: '上午', exactTime: '', court: '一号场地', eventMode: 'individual', scoringMode: 'standard', divingFormat: 'individual', divingProgram: [] });
+  const [independentRuns, setIndependentRuns] = useState([]);
 
   useEffect(() => {
     fetchData();
@@ -757,7 +762,10 @@ const CompetitionScheduleManagementPage = () => {
     window.print();
   };
   const handleExportStartOrderExcel = () => {
-    const orderedSchedules = [...schedules]
+    let combined;
+    try { combined = independentRuns.map(run => combinedRunAsSchedule(run, schedules)); }
+    catch (err) { setError(err.message); return; }
+    const orderedSchedules = [...schedules, ...combined]
       .filter((schedule) => schedule.scheduleDate && schedule.timeSlot && schedule.court)
       .sort((a, b) => String(a.scheduleDate || '').localeCompare(String(b.scheduleDate || '')) || String(a.timeSlot || '').localeCompare(String(b.timeSlot || ''), 'zh-CN') || compareCourts(a.court, b.court) || (a.order || 0) - (b.order || 0));
     if (!orderedSchedules.length) {
@@ -846,7 +854,7 @@ const CompetitionScheduleManagementPage = () => {
           index + 1,
           isTeam ? formatCollectiveNames(teamMemberNames, teamName) : (participant.name || participant.user?.name || '-'),
           isTeam ? '集体' : formatGender(participant.gender || participant.user?.gender),
-          isTeam ? '集体' : (participant.ageGroup || participant.user?.ageGroup || '-'),
+          isTeam ? '集体' : (participant.combinedAgeGroup || participant.ageGroup || participant.user?.ageGroup || '-'),
           isTeam ? `${getEventName(schedule)}${teamMemberNames.length ? `（${teamMemberNames.length}人）` : ''}` : (participant.event || getEventName(schedule)),
           getUnitLabel(participant)
         ];
@@ -929,7 +937,7 @@ const CompetitionScheduleManagementPage = () => {
     }
   };
   const handleExportScheduleExcel = () => {
-    const assigned = schedules
+    const assigned = [...schedules, ...independentRuns.map(run => ({ ...run, name: `${run.name}（合并场次）` }))]
       .filter((schedule) => schedule.scheduleDate && schedule.timeSlot && schedule.court)
       .sort((a, b) => String(a.scheduleDate).localeCompare(String(b.scheduleDate)) || compareCourts(a.court, b.court) || (a.order || 0) - (b.order || 0));
     if (!assigned.length) {
@@ -1069,50 +1077,20 @@ const CompetitionScheduleManagementPage = () => {
       return;
     }
 
-    const [sourceDate, sourceSlot, sourceCourt] = source.droppableId.split('|');
     const [destDate, destSlot, destCourt] = destination.droppableId.split('|');
 
-    // 获取并更新本地 schedules
-    const newSchedules = Array.from(schedules);
-    const movedScheduleIndex = newSchedules.findIndex(s => s._id === draggableId);
-    
-    if (movedScheduleIndex === -1) return;
-    
-    const movedSchedule = { ...newSchedules[movedScheduleIndex] };
-
-    // 如果跨格子拖拽，更新时间场地信息
-    if (source.droppableId !== destination.droppableId) {
-      movedSchedule.scheduleDate = destDate;
-      movedSchedule.timeSlot = destSlot;
-      movedSchedule.court = destCourt;
-    }
-
-    // 从原位置移除
-    newSchedules.splice(movedScheduleIndex, 1);
-
-    // 找到目标格子的所有元素，按 order 或原始顺序排列
-    let destSchedules = newSchedules.filter(s => 
-      s.scheduleDate === destDate && 
-      s.timeSlot === destSlot && 
-      s.court === destCourt
-    ).sort((a, b) => (a.order || 0) - (b.order || 0));
-
-    // 插入到目标位置
-    destSchedules.splice(destination.index, 0, movedSchedule);
-
-    // 重新分配目标格子内所有元素的 order
-    destSchedules.forEach((s, idx) => {
-      s.order = idx;
-      // 在总列表中找到并更新它
-      const idxInTotal = newSchedules.findIndex(item => item._id === s._id);
-      if (idxInTotal !== -1) {
-        newSchedules[idxInTotal] = s;
-      } else {
-        newSchedules.push(s);
-      }
-    });
-
-    setSchedules(newSchedules);
+    const all = [...schedules.map(item => ({ ...item, isCombinedRun: false })), ...independentRuns.map(item => ({ ...item, isCombinedRun: true }))];
+    const isRun = draggableId.startsWith('run:');
+    const movedId = isRun ? draggableId.slice(4) : draggableId;
+    const movedIndex = all.findIndex(item => item._id === movedId && item.isCombinedRun === isRun);
+    if (movedIndex < 0) return;
+    const moved = { ...all.splice(movedIndex, 1)[0], scheduleDate: destDate, timeSlot: destSlot, court: destCourt };
+    const destinationItems = all.filter(item => item.scheduleDate === destDate && item.timeSlot === destSlot && item.court === destCourt).sort((a, b) => (a.order || 0) - (b.order || 0));
+    destinationItems.splice(destination.index, 0, moved);
+    destinationItems.forEach((item, index) => { item.order = index; });
+    const combined = [...all.filter(item => !(item.scheduleDate === destDate && item.timeSlot === destSlot && item.court === destCourt)), ...destinationItems];
+    setSchedules(combined.filter(item => !item.isCombinedRun));
+    setIndependentRuns(combined.filter(item => item.isCombinedRun));
     setHasOrderChanges(true);
   };
 
@@ -1134,11 +1112,14 @@ const CompetitionScheduleManagementPage = () => {
         }));
 
       await scheduleService.updateSchedulesOrder(id, schedulesToUpdate);
+      for (const run of independentRuns) {
+        await scheduleService.updateTrampolineCombinedRunPlacement(id, run._id, { order: run.order || 0, scheduleDate: run.scheduleDate, timeSlot: run.timeSlot, court: run.court });
+      }
       setSuccess('赛程排版顺序已成功保存！');
       setHasOrderChanges(false);
       fetchData();
     } catch (err) {
-      setError(err.message || '保存顺序失败');
+      setError(`保存顺序未完成，部分日程可能已保存，请刷新后核对并重试：${err.response?.data?.message || err.message || '请求失败'}`);
     } finally {
       setSavingOrder(false);
     }
@@ -1237,7 +1218,8 @@ const CompetitionScheduleManagementPage = () => {
               >
                 新建比赛项目
               </Button>
-            )}            {isAdminOrOrganizer && (
+            )}
+            {isAdminOrOrganizer && (
               <Button
                 variant="contained"
                 color="secondary"
@@ -1331,6 +1313,8 @@ const CompetitionScheduleManagementPage = () => {
         {isTrampolineCompetition(competition) && isAdminOrOrganizer && <Alert severity="info" sx={{ mb: 2 }}>
           新报名审核通过后，请点击“同步已通过报名”。缺少的组别将建立为待编排场次，请再设置时间和场地；随机排序按钮只调整已有名单的顺序。
         </Alert>}
+        {isTrampolineCompetition(competition) && <TrampolineCombinedRuns competitionId={id} schedules={schedules} competition={competition} canEdit={isAdminOrOrganizer} navigate={navigate} runs={independentRuns} onRunsChange={setIndependentRuns} />}
+
         {tabValue === 0 && (
           schedules.length === 0 ? (
             <Paper sx={{ p: 4, textAlign: 'center' }}>
@@ -1367,12 +1351,12 @@ const CompetitionScheduleManagementPage = () => {
             <DragDropContext onDragEnd={handleDragEnd}>
             {(() => {
               // 注意这里需要按 order 排序以保证显示正确
-              const assigned = schedules.filter(s => s.scheduleDate && s.timeSlot && s.court).sort((a, b) => (a.order || 0) - (b.order || 0));
+              const assigned = [...schedules, ...independentRuns.map(run => ({ ...run, isCombinedRun: true }))].filter(s => s.scheduleDate && s.timeSlot && s.court).sort((a, b) => (a.order || 0) - (b.order || 0));
               const dates = [...new Set(assigned.map(s => s.scheduleDate))].sort();
               const timeSlots = ['上午', '下午', '晚上'];
               const courts = [...new Set(assigned.map(s => s.court))].sort(compareCourts);
 
-              if (assigned.length === 0) {
+              if (assigned.length === 0 && independentRuns.length === 0) {
                 return (
                   <Paper sx={{ p: 4, textAlign: 'center' }}>
                     <Typography variant="h6" color="textSecondary">
@@ -1451,7 +1435,7 @@ const CompetitionScheduleManagementPage = () => {
                                           }}
                                         >
                                           {cellSchedules.map((s, index) => (
-                                            <Draggable key={s._id} draggableId={s._id} index={index} isDragDisabled={!isAdminOrOrganizer}>
+                                            <Draggable key={s._id} draggableId={s.isCombinedRun ? `run:${s._id}` : s._id} index={index} isDragDisabled={!isAdminOrOrganizer}>
                                               {(provided, snapshot) => (
                                                 <Paper 
                                                   ref={provided.innerRef}
@@ -1461,7 +1445,7 @@ const CompetitionScheduleManagementPage = () => {
                                                   sx={{ 
                                                     p: 1.5, 
                                                     mb: 1.5, 
-                                                    bgcolor: '#e3f2fd', 
+                                                    bgcolor: s.isCombinedRun ? '#f3e5f5' : '#e3f2fd',
                                                     position: 'relative',
                                                     border: '1px solid #90caf9',
                                                     transition: '0.2s',
@@ -1472,7 +1456,7 @@ const CompetitionScheduleManagementPage = () => {
                                                     })
                                                   }}
                                                 >
-                                                  <Box onClick={() => navigate(`/competitions/${id}/schedule/${s._id}`)} sx={{ cursor: 'pointer', pt: 1, pb: 1 }}>
+                                                  <Box onClick={() => navigate(s.isCombinedRun ? `/competitions/${id}/combined-score/${s._id}` : `/competitions/${id}/schedule/${s._id}`)} sx={{ cursor: 'pointer', pt: 1, pb: 1 }}>
                                                     <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#1565c0' }}>
                                                       {/* 添加项目编号 */}
                                                       <span style={{ 
@@ -1486,15 +1470,15 @@ const CompetitionScheduleManagementPage = () => {
                                                       }}>
                                                         {index + 1}
                                                       </span>
-                                                      {getScheduleDisplayName(competition, s)}
+                                                      {s.isCombinedRun ? `${s.name}（合并场次）` : getScheduleDisplayName(competition, s)}
                                                     </Typography>
                                                     <Typography variant="caption" color="textSecondary">
-                                                      {((s.participants || []).some((participant) => participant.isVirtualTeam || participant.type === 'team') || String(s.name || '').includes('集体'))
+                                                      {s.isCombinedRun ? s.groups.map(group => schedules.find(item => item._id === String(group.schedule))?.name || '原赛程已不存在').join(' → ') : ((s.participants || []).some((participant) => participant.isVirtualTeam || participant.type === 'team') || String(s.name || '').includes('集体'))
                                                         ? `${s.participants?.length || 0}队`
                                                         : `${s.participants?.length || 0}人`}
                                                     </Typography>
                                                   </Box>
-                                                  {isAdminOrOrganizer && (
+                                                  {isAdminOrOrganizer && !s.isCombinedRun && (
                                                     <Button 
                                                       size="small" 
                                                       color="primary"
@@ -1539,6 +1523,13 @@ const CompetitionScheduleManagementPage = () => {
       </Box>
 
       <DivingStartOrderPrint competitionName={competition?.name} schedules={schedules} />
+      {isTrampolineCompetition(competition) && <Box sx={{ display: 'none', '@media print': { display: 'block' } }}>
+        <Typography variant="h4" align="center">{competition?.name} · 大网合并场次出场顺序</Typography>
+        {independentRuns.map(run => <Box key={run._id} sx={{ my: 3, breakInside: 'avoid' }}>
+          <Typography variant="h6">{run.name} · {run.scheduleDate} {run.timeSlot} {run.exactTime} · {run.court}</Typography>
+          {run.groups.map(group => { const schedule = schedules.find(s => s._id === String(group.schedule)); return <Box key={String(group.schedule)}><Typography fontWeight="bold">{schedule?.name || '原赛程已不存在'}</Typography><ol>{group.participants.map(pid => { const person = schedule?.participants?.find(p => String(p._id) === String(pid)); return <li key={String(pid)}>{person ? `${person.name || person.user?.name || '未命名'}　${person.schoolName || ''}` : '名单已变更，请重新核对'}</li>; })}</ol></Box>; })}
+        </Box>)}
+      </Box>}
 
       <Dialog open={createProjectOpen} onClose={() => !projectCreating && setCreateProjectOpen(false)} maxWidth="md" fullWidth>
         <DialogTitle>新建比赛项目</DialogTitle>

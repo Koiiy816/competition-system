@@ -9,6 +9,8 @@ import scheduleService from '../services/scheduleService';
 import competitionService from '../services/competitionService';
 import { getScheduleDisplayName } from '../utils/trampolineRegistration';
 import { compareCourts } from '../utils/courtSort';
+import { combinedRunLabel, sortSchedulesWithCombinedRuns } from '../utils/combinedRunSort';
+import { isTrampolineCompetition } from '../utils/competitionType';
 
 const CompetitionScorePage = () => {
   const { id } = useParams();
@@ -50,7 +52,8 @@ const CompetitionScorePage = () => {
         competitionService.getScoreContext(id)
       ]);
       setCompetition(context.data);
-      const data = res.data || [];
+      const combined = isTrampolineCompetition(context.data) ? (await scheduleService.listTrampolineCombinedRuns(id)).data || [] : [];
+      const data = [...(res.data || []), ...combined.map(run => ({ ...run, isCombinedRun: true, participants: run.groups.flatMap(group => group.participants) }))];
       setSchedules(data);
     } catch (err) {
       setError('加载赛程失败');
@@ -64,7 +67,7 @@ const CompetitionScorePage = () => {
   if (error) return <Container sx={{ mt: 4 }}><Alert severity="error">{error}</Alert></Container>;
 
   // 注意这里需要按 order 排序以保证显示正确
-  const assigned = schedules.filter(s => s.scheduleDate && s.timeSlot && s.court).sort((a, b) => (a.order || 0) - (b.order || 0));
+  const assigned = sortSchedulesWithCombinedRuns(schedules.filter(s => s.scheduleDate && s.timeSlot && s.court));
   const courts = [...new Set(assigned.map(s => s.court))].sort(compareCourts);
   const hasMultipleCourts = courts.length > 1;
   const activeCourt = hasMultipleCourts ? (courts.includes(selectedCourt) ? selectedCourt : '') : courts[0];
@@ -159,7 +162,7 @@ const CompetitionScorePage = () => {
                                     <Paper 
                                       key={s._id}
                                       elevation={1}
-                                      onClick={() => navigate(`/competitions/${id}/score/${s._id}`)}
+                                      onClick={() => navigate(s.isCombinedRun ? `/competitions/${id}/combined-score/${s._id}` : `/competitions/${id}/score/${s._id}`)}
                                       sx={{ 
                                         p: 1.5, 
                                         mb: 1.5, 
@@ -196,6 +199,7 @@ const CompetitionScorePage = () => {
                                           ? `${s.participants.length}队 ${s.participants.reduce((acc, p) => acc + (p.teamMembers ? p.teamMembers.length : 0), 0)}人` 
                                           : `${s.participants?.length || 0}人`}
                                       </Typography>
+                                      {combinedRunLabel(s) && <Typography variant="caption" color="secondary" sx={{ display: 'block', textAlign: 'left', mt: 0.5 }}>{combinedRunLabel(s)}</Typography>}
                                     </Paper>
                                   ))}
                                 </Box>

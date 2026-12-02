@@ -470,7 +470,7 @@ exports.getResults = async (req, res, next) => {
       .populate('schedule', 'name startTime location court rankingGroupId rankingGroupName batchNumber')
       .populate({
         path: 'participant',
-        select: 'user name schoolName type teamName isTest isVirtualTeam teamMembers', // 增加了 isVirtualTeam teamMembers
+        select: 'user name schoolName type teamName isTest isVirtualTeam teamMembers gender ageGroup grade event',
         populate: [
           {
             path: 'user',
@@ -690,6 +690,16 @@ exports.submitScore = async (req, res, next) => {
       || String(participant.competition) !== req.params.competitionId || !isLargeTrampolineEvent(participant)
       || !schedule.participants.some(id => String(id) === String(participantId)))) {
       return res.status(400).json({ success: false, message: '选手不属于当前大网赛程' });
+    }
+    if (scoringType === 'large') {
+      const CombinedRun = require('../models/TrampolineCombinedRun');
+      const run = await CombinedRun.findOne({ competition: req.params.competitionId, groups: { $elemMatch: { schedule: scheduleId, participants: participantId } } }).select('status gender');
+      if (run && require('../utils/scheduleNaming').normalizeParticipantGender(participant.gender) !== run.gender) {
+        return res.status(409).json({ success: false, message: '选手性别已变更，请先核对合并场次名单' });
+      }
+      if (run?.status === 'completed') {
+        return res.status(409).json({ success: false, message: '该选手所在合并场次已结束，请先恢复场次再修改成绩' });
+      }
     }
 
     const effectiveCheckInStatus = getEffectiveCheckInStatus(participant);

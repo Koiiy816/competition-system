@@ -94,6 +94,12 @@ const ScheduleSchema = new mongoose.Schema({
   rankingGroupId: { type: mongoose.Schema.ObjectId },
   rankingGroupName: { type: String, trim: true },
   batchNumber: { type: Number, min: 1 },
+  // 蹦床大网可在现场合并出场，但成绩仍按各年龄／性别子项目独立计算。
+  // 同一 combinedRunId 的日程按 combinedRunOrder 连续展示和打分，不共享排名。
+  combinedRunId: { type: mongoose.Schema.Types.ObjectId, index: true },
+  combinedRunName: { type: String, trim: true },
+  combinedRunOrder: { type: Number, min: 1 },
+  resultGender: { type: String, enum: ['male', 'female', 'mixed'] },
   notes: {
     type: String
   },
