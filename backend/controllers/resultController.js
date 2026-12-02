@@ -1,4 +1,4 @@
-const { getTrampolineScoringType, calculateTrampolineScore, getTrampolineJudgeIndex } = require('../utils/trampolineScoring');
+const { getTrampolineScoringType, calculateTrampolineScore, getTrampolineJudgeIndex, hasLegacyLargeScore } = require('../utils/trampolineScoring');
 const { isLargeTrampolineEvent } = require('../utils/trampolinePlan');
 const Result = require('../models/Result');
 const Schedule = require('../models/Schedule');
@@ -687,7 +687,7 @@ exports.submitScore = async (req, res, next) => {
     if (scoringType === 'large' && ![0, 1].includes(routineIndex)) {
       return res.status(400).json({ success: false, message: '请选择蹦床1或蹦床2套次' });
     }
-    const judgeCount = scoringType ? (scoringType === 'large' ? 7 : 2) : (getConfiguredJudgeCount(competition) || schedule.judgeCount || 5);
+    const judgeCount = scoringType ? (scoringType === 'large' ? 7 : scoringType === 'routine' ? 5 : 2) : (getConfiguredJudgeCount(competition) || schedule.judgeCount || 5);
     const scoreSlots = scoringType ? judgeCount : 5;
     const isChiefOrAdmin = req.user.roles?.includes('admin') || req.user.roles?.includes('chief_referee');
     if (scoringType && (!Array.isArray(scores) || (isChiefOrAdmin && deduction != null
@@ -705,6 +705,11 @@ exports.submitScore = async (req, res, next) => {
         success: false,
         message: `未找到ID为${participantId}的参赛者`
       });
+    }
+    if (scoringType === 'routine' && (String(schedule.competition) !== req.params.competitionId
+      || String(participant.competition) !== req.params.competitionId
+      || !schedule.participants.some(id => String(id) === String(participantId)))) {
+      return res.status(400).json({ success: false, message: '队伍不属于当前蹦床操赛程' });
     }
     if (scoringType === 'large' && (String(schedule.competition) !== req.params.competitionId
       || String(participant.competition) !== req.params.competitionId || !isLargeTrampolineEvent(participant)
@@ -761,6 +766,12 @@ exports.submitScore = async (req, res, next) => {
       schedule: scheduleId,
       participant: participantId
     });
+    if (scoringType === 'routine' && result && result.details?.scoringType !== 'routine') {
+      return res.status(409).json({ success: false, message: '本队存在旧版蹦床操成绩，请先备份并核对旧成绩，再由管理员清空本场后使用五项计分' });
+    }
+    if (scoringType === 'large' && hasLegacyLargeScore(result)) {
+      return res.status(409).json({ success: false, message: '该选手存在旧规则的大网成绩，请先由管理员清空对应场次测试成绩后重新打分' });
+    }
     const previousRoutine = scoringType === 'large' ? result?.details?.routines?.[routineIndex] : null;
     const planRoutine = scoringType === 'large' ? participant.additionalInfo?.trampolinePlan?.routines?.[routineIndex] : null;
     const plannedDifficulty = planRoutine?.difficultyComplete === true && Number.isFinite(planRoutine.totalDifficulty)
@@ -871,13 +882,12 @@ exports.submitScore = async (req, res, next) => {
     if (scoringType === 'large') {
       const routines = [0, 1].map(index => result?.details?.routines?.[index] || null);
       routines[routineIndex] = { name: `蹦床${routineIndex + 1}`, scores: newScores, deduction: newDeduction,
-        score: finalScore, status: newStatus, plannedDifficulty, autoDifficulty };
+        score: finalScore, status: newStatus, plannedDifficulty, autoDifficulty, scoringVersion: 2 };
       resultData.details = { ...resultData.details, routines };
       // 旧单套成绩保留备查，不推测它属于哪一套，也不计入新的两套总分。
-      if (result?.details && !result.details.routines) resultData.details.legacySingleRoutine = result.details;
-      else if (result?.details?.legacySingleRoutine) resultData.details.legacySingleRoutine = result.details.legacySingleRoutine;
+      if (result?.details?.legacySingleRoutine) resultData.details.legacySingleRoutine = result.details.legacySingleRoutine;
       if (finalIsAbsent) {
-        resultData.details.routines = [0, 1].map(index => ({ name: `蹦床${index + 1}`, scores: Array(7).fill(0), deduction: 0, score: 0, status: 'verified' }));
+        resultData.details.routines = [0, 1].map(index => ({ name: `蹦床${index + 1}`, scores: Array(7).fill(0), deduction: 0, score: 0, status: 'verified', scoringVersion: 2 }));
       }
       resultData.score = Math.round(resultData.details.routines.reduce((sum, routine) => sum + (routine?.score || 0), 0) * 100) / 100;
       resultData.status = resultData.details.routines.every(routine => routine?.status === 'verified') ? 'verified' : 'pending';

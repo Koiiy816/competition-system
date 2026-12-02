@@ -1,12 +1,28 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { applyTrampolineJudgeCount } = require('../utils/trampolineScoring');
+const { applyTrampolineJudgeCount, hasLegacyLargeScore } = require('../utils/trampolineScoring');
 
-test('小网个人与蹦床操固定两位裁判，大网固定七位评分裁判', () => {
-  for (const name of ['小网U7组男子蹦床个人', '混合集体 小网小学组蹦床操', '幼儿组蹦床操']) {
+test('识别旧规则成绩，但不将缺席占位记录视为旧成绩', () => {
+  assert.equal(hasLegacyLargeScore({ score: 0, details: { isAbsent: true } }), false);
+  assert.equal(hasLegacyLargeScore({ score: 18, details: { scores: [9, 9] } }), true);
+  assert.equal(hasLegacyLargeScore({ details: { routines: [{ scores: [9] }] } }), true);
+  assert.equal(hasLegacyLargeScore({ details: { routines: [{ scores: [9], scoringVersion: 2 }] } }), false);
+});
+
+test('小网两项、蹦床操五项、大网七项独立计分', () => {
+  for (const name of ['小网U7组男子蹦床个人']) {
     assert.equal(applyTrampolineJudgeCount({ sportType: 'trampoline' }, { name, judgeCount: 5 }).judgeCount, 2);
   }
+  for (const name of ['混合集体 小网小学组蹦床操', '幼儿组蹦床操']) assert.equal(applyTrampolineJudgeCount({ sportType: 'trampoline' }, { name, judgeCount: 2 }).judgeCount, 5);
   assert.equal(applyTrampolineJudgeCount({ sportType: 'trampoline' }, { name: '大网U8组蹦床个人', judgeCount: 5 }).judgeCount, 7);
+});
+
+test('蹦床操五项相加减扣分，未填任何一项不得作为完整成绩', () => {
+  assert.equal(calculateTrampolineScore([8, 9, 7.5, 8.5, 3], 0.5, 'routine'), 35.5);
+  assert.equal(calculateTrampolineScore([8, 9, 7.5, 8.5, null], 0, 'routine'), 0);
+  assert.equal(calculateTrampolineScore([0, 0, 0, 0, 0], 0, 'routine'), 0);
+  for (const [name, index] of [['E1', 0], ['E2', 1], ['A1', 2], ['A2', 3], ['D1', 4], ['裁判5', 4]]) assert.equal(getTrampolineJudgeIndex({ name }, 'routine'), index);
+  assert.equal(getTrampolineJudgeIndex({ name: 'E3' }, 'routine'), -1);
 });
 
 test('非蹦床赛事即使含有相似项目名称，也不改变裁判人数', () => {
@@ -17,9 +33,12 @@ test('非蹦床赛事即使含有相似项目名称，也不改变裁判人数',
 });
 
 const { calculateTrampolineScore, getTrampolineJudgeIndex } = require('../utils/trampolineScoring');
-test('大网去掉各一个极值，仅合计中间两位技术分再扣分', () => {
-  assert.equal(calculateTrampolineScore([6, 9, 8, 7, 99, 98, 97], 0.5, 'large'), 14.5);
+test('大网去掉技术分的最高和最低，加难度位移高度再扣分', () => {
+  assert.equal(calculateTrampolineScore([6.5, 7.3, 8.3, 4.4, 8.6, 8.5, 8.3], 0, 'large'), 39.2);
+  assert.equal(calculateTrampolineScore([5.5, 8.1, 7.8, 8, 8.2, 7.9, 6], 0, 'large'), 37.9);
+  assert.equal(calculateTrampolineScore([6, 9, 8, 7, 99, 98, 97], 0.5, 'large'), 308.5);
   assert.equal(calculateTrampolineScore([8, 8, 8, 8, 0, 0, 0], 1, 'large'), 15);
+  assert.equal(calculateTrampolineScore([8, 8, 8, 8, null, 0, 0], 0, 'large'), 0);
 });
 test('小网相加再扣分，零分有效，未填技术分不计算', () => {
   assert.equal(calculateTrampolineScore([8, 9], 0.3, 'small'), 16.7);

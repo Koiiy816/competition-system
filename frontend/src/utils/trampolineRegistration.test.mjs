@@ -61,10 +61,12 @@ test('项目卡片兼容旧显示名和已去组别的显示名，其他赛事�
 test('蹦床按大小网分配维度，其他赛事保持原评分方式', () => {
   const large = getTrampolineScoringOptions(competition, { name: '大网U8组蹦床个人' });
   assert.equal(large.scoringType, 'large');
-  assert.deepEqual(large.judgeLabels, ['E1\n技术','E2\n技术','E3\n技术','E4\n技术','D分\n难度','T分\n高度','H分\n位移']);
-  const small = getTrampolineScoringOptions(competition, { name: '小网小学组蹦床操' });
-  assert.equal(small.judgeLabels.length, 2);
-  assert.equal(small.hideParticipantName, true);
+  assert.deepEqual(large.judgeLabels, ['E1\n技术','E2\n技术','E3\n技术','E4\n技术','D分\n难度','T分\n位移','H分\n高度']);
+  const routine = getTrampolineScoringOptions(competition, { name: '小网小学组蹦床操' });
+  assert.equal(routine.scoringType, 'routine');
+  assert.deepEqual(routine.judgeLabels, ['E1\n完成', 'E2\n完成', 'A1\n艺术', 'A2\n艺术', 'D分\n难度']);
+  assert.equal(routine.hideParticipantName, true);
+  assert.equal(getTrampolineScoringOptions(competition, { name: '小网男子个人' }).judgeLabels.length, 2);
   for (const sportType of ['wushu','diving']) assert.equal(getTrampolineScoringOptions({ sportType }, { name: '小网蹦床操' }).scoringType, null);
 });
 
@@ -96,8 +98,9 @@ test('年龄边界和缺失信息不能展示不适用项目', () => {
 
 test('页面预览与后台计分及栏位识别一致', () => {
   const backend = require('../../../backend/utils/trampolineScoring');
-  for (const [type, scores, deduction] of [['large',[9,8,7,6,5,4,3],0.5],['small',[0,8],1],['small',[null,8],0]]) {
+  for (const [type, scores, deduction] of [['large',[9,8,7,6,5,4,3],0.5],['small',[0,8],1],['small',[null,8],0],['routine',[8,9,7.5,8.5,3],0.5],['routine',[8,9,7.5,8.5,null],0]]) {
     assert.equal(calculateTrampolineScore(scores,deduction,type),backend.calculateTrampolineScore(scores,deduction,type));
   }
   for (const name of ['E1','E4','D1','T1','H1','裁判7']) assert.equal(getTrampolineJudgeIndex({name},'large'),backend.getTrampolineJudgeIndex({name},'large'));
+  for (const name of ['E1','E2','A1','A2','D1','D分','裁判5']) assert.equal(getTrampolineJudgeIndex({name},'routine'),backend.getTrampolineJudgeIndex({name},'routine'));
 });

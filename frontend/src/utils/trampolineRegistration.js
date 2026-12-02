@@ -56,15 +56,34 @@ export const getEventDisplayName = (competition, event) => {
 export const getTrampolineScoringOptions = (competition, schedule) => {
   const trampoline = isTrampolineCompetition(competition);
   const name = String(schedule?.name || '');
-  const scoringType = trampoline && /小网|蹦床操/.test(name) ? 'small'
+  const scoringType = trampoline && /蹦床操/.test(name) ? 'routine' : trampoline && /小网/.test(name) ? 'small'
     : trampoline && /大网/.test(name) ? 'large' : null;
   const judgeLabels = scoringType === 'large'
-    ? ['E1\n技术', 'E2\n技术', 'E3\n技术', 'E4\n技术', 'D分\n难度', 'T分\n高度', 'H分\n位移']
+    ? ['E1\n技术', 'E2\n技术', 'E3\n技术', 'E4\n技术', 'D分\n难度', 'T分\n位移', 'H分\n高度']
+    : scoringType === 'routine' ? ['E1\n完成', 'E2\n完成', 'A1\n艺术', 'A2\n艺术', 'D分\n难度']
     : scoringType === 'small' ? ['E1\n技术', 'E2\n技术'] : null;
   return { scoringType, judgeLabels, hideParticipantName: trampoline && name.includes('蹦床操') };
 };
 
+export const hasLegacyLargeScore = (result) => {
+  if (!result) return false;
+  const details = result.details || {};
+  if (Array.isArray(details.routines)) return details.routines.some(routine => routine && routine.scoringVersion !== 2);
+  return Boolean(details.legacySingleRoutine || (Array.isArray(details.scores) && details.scores.length) || Number(result.score || 0) !== 0);
+};
+
 export const calculateTrampolineScore = (scores, deduction, type) => {
+  if (type === 'large') {
+    const values = scores.slice(0, 7);
+    if (values.length !== 7 || values.some(value => value === '' || value == null || !Number.isFinite(Number(value)))) return 0;
+    const technical = values.slice(0, 4).map(Number).sort((a, b) => a - b);
+    return Math.round((technical[1] + technical[2] + Number(values[4]) + Number(values[5]) + Number(values[6]) - Number(deduction || 0)) * 100) / 100;
+  }
+  if (type === 'routine') {
+    const values = scores.slice(0, 5);
+    if (values.length !== 5 || values.some(value => value === '' || value == null || !Number.isFinite(Number(value)))) return 0;
+    return Math.round((values.reduce((sum, value) => sum + Number(value), 0) - Number(deduction || 0)) * 100) / 100;
+  }
   const technical = scores.slice(0, type === 'large' ? 4 : 2);
   if (technical.length !== (type === 'large' ? 4 : 2)
     || technical.some(value => value === '' || value == null || !Number.isFinite(Number(value)))) return 0;
@@ -75,16 +94,23 @@ export const calculateTrampolineScore = (scores, deduction, type) => {
 
 export const getTrampolineJudgeIndex = (user, type) => {
   const name = String(user.name || user.username || '').trim();
-  const named = name.match(/(?:^|[^A-Za-z])([EDTH])\s*([1-4])(?:\D|$)/i);
+  if (type === 'routine' && /(?:^|[^A-Za-z])D\s*(?:分|难度)/i.test(name)) return 4;
+  const named = name.match(/(?:^|[^A-Za-z])([EADTH])\s*([1-4])(?:\D|$)/i);
   if (named) {
     const role = named[1].toUpperCase();
     const number = Number(named[2]);
+    if (type === 'routine') {
+      if (role === 'E' && number <= 2) return number - 1;
+      if (role === 'A' && number <= 2) return number + 1;
+      if (role === 'D' && number === 1) return 4;
+      return -1;
+    }
     if (role === 'E' && number <= (type === 'large' ? 4 : 2)) return number - 1;
     if (type === 'large' && number === 1) return { D: 4, T: 5, H: 6 }[role] ?? -1;
     return -1;
   }
   const number = Number(name.match(/\d+/)?.[0]);
-  return number >= 1 && number <= (type === 'large' ? 7 : 2) ? number - 1 : -1;
+  return number >= 1 && number <= (type === 'large' ? 7 : type === 'routine' ? 5 : 2) ? number - 1 : -1;
 };
 
 

@@ -6,7 +6,7 @@ import scheduleService from '../services/scheduleService';
 import resultService from '../services/resultService';
 import competitionService from '../services/competitionService';
 import { useAuth } from '../contexts/AuthContext';
-import { getTrampolineJudgeIndex, getTrampolineScoringOptions } from '../utils/trampolineRegistration';
+import { getTrampolineJudgeIndex, getTrampolineScoringOptions, hasLegacyLargeScore } from '../utils/trampolineRegistration';
 import { trampolineGenderGroup } from '../utils/trampolineResultGrouping';
 import { sortScoreNavigation, scorePagePath } from '../utils/combinedRunSort';
 
@@ -80,6 +80,7 @@ export default function TrampolineCombinedScorePage() {
     <Button onClick={() => navigate(`/competitions/${id}/score`)}>返回场次选择</Button>
     {error && <Alert severity="error" sx={{ my: 2 }}>{error}</Alert>}
     {run && <><Typography variant="h4" sx={{ my: 2 }}>{run.name} · {run.status === 'completed' ? '已结束' : '进行中'}</Typography>
+      {groups.some(group => group.participants.some(person => hasLegacyLargeScore(results[`${group.schedule._id}:${person._id}`]))) && <Alert severity="warning" sx={{ mb: 2 }}>本场有旧规则的大网测试成绩；请由管理员确认后清空本合并场次测试成绩，再按新规则重新录分。旧分数在清空前不会自动更改。</Alert>}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }}>
         {admin && <Button variant="outlined" color="error" onClick={resetResults} disabled={resetting}>{resetting ? '清空中…' : '清空本场测试成绩'}</Button>}
         {chief && <Button variant="contained" onClick={toggleStatus}>{run.status === 'completed' ? '恢复本合并场次' : '结束本合并场次'}</Button>}

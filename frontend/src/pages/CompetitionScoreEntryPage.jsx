@@ -18,7 +18,7 @@ import { trampolineGenderGroup } from '../utils/trampolineResultGrouping';
 import { useAuth } from '../contexts/AuthContext';
 import PrintPreviewModal from '../components/PrintPreviewModal';
 import { calculateDivingDiveScore } from '../utils/divingScoring';
-import { getScheduleDisplayName, getTrampolineScoringOptions, calculateTrampolineScore, getTrampolineJudgeIndex } from '../utils/trampolineRegistration';
+import { getScheduleDisplayName, getTrampolineScoringOptions, calculateTrampolineScore, getTrampolineJudgeIndex, hasLegacyLargeScore } from '../utils/trampolineRegistration';
 import { getTrampolineRoutineD } from '../utils/trampolinePlan';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition } from '../utils/awardRules';
 import { isTrampolineCompetition } from '../utils/competitionType';
@@ -251,7 +251,7 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
   const renderIndices = Array.from({ length: judgeCount }, (_, index) => index);
 
   if (cardLayout) {
-    const labels = ['E1 技术', 'E2 技术', 'E3 技术', 'E4 技术', 'D分 难度', 'T分 高度', 'H分 位移'];
+    const labels = ['E1 技术', 'E2 技术', 'E3 技术', 'E4 技术', 'D分 难度', 'T分 位移', 'H分 高度'];
     return <Box component="section" aria-label={routineLabel} sx={{ p: { xs: 1.25, sm: 1.5 }, border: '1px solid', borderColor: 'divider', borderRadius: 1.5, bgcolor: isAbsent ? '#ffebee' : (isNotChecked || isMixed ? '#fffaf0' : 'background.paper'), minWidth: 0 }}>
       <Typography fontWeight={700} sx={{ mb: 1 }}>{routineLabel}</Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 1 }}>
@@ -1161,6 +1161,8 @@ const CompetitionScoreEntryPage = () => {
       </Button>
 
       {error && <Alert severity="error" sx={{ mb: 2 }} className="no-print">{error}</Alert>}
+      {scoringType === 'large' && Object.values(results).some(hasLegacyLargeScore) && <Alert severity="warning" sx={{ mb: 2 }}>本场有旧规则的大网测试成绩；请由管理员确认后清空本场测试成绩，再按新规则重新录分。旧分数在清空前不会自动更改。</Alert>}
+      {scoringType === 'routine' && Object.values(results).some(result => result && result.details?.scoringType !== 'routine') && <Alert severity="warning" sx={{ mb: 2 }}>本场有旧版蹦床操成绩。旧成绩不会自动转换或覆盖；请先备份并核对，确认可以清空后再使用五项计分。</Alert>}
       {checkInSummary.not_checked > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }} className="no-print">
           当前有 {checkInSummary.not_checked} 个参赛对象尚未检录，已禁止打分。
@@ -1256,7 +1258,8 @@ const CompetitionScoreEntryPage = () => {
           </Box> : <Box sx={{ p: 2 }}>
             {schedule?.rankingGroupId && <Alert severity="info" sx={{ mb: 2 }}>本场仅录入分配到当前批次的队伍。项目总排名汇总所有场地已确认成绩，其他场地成绩确认后自动更新。</Alert>}
             {scoringType && <Alert severity="info" sx={{ mb: 2 }}>{scoringType === 'large'
-              ? '大网：蹦床1、蹦床2分别评分，两套得分相加。各套D分由难度裁判录入或修改。沿用现有单套公式：E1–E4去掉一个最高分和一个最低分，剩余两项相加再减扣分；D、T、H单独记录。'
+              ? '大网：每套得分为 E1–E4 去掉一个最高分和一个最低分后，剩余两项加 D分难度、T分位移、H分高度，再减裁判长扣分；两套得分相加。'
+              : scoringType === 'routine' ? '蹦床操：E1完成＋E2完成＋A1艺术＋A2艺术＋D分难度－裁判长扣分。'
               : '小网：E1＋E2－裁判长扣分。'}扣分请输入非负数。</Alert>}
             {/* Print Header - Visible only in print */}
             <Box sx={{ display: 'none', '@media print': { display: 'block', mb: 3, textAlign: 'center' } }}>

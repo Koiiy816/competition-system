@@ -60,14 +60,16 @@ test('分场打分页保留全项目名次，不会将本场唯一队伍改排�
   assert.ok(html.includes('第2批'));
 });
 
-test('大网整页显示两套共16个评分输入，蹦床操显示三个评分输入', () => {
+test('大网整页显示两套共16个评分输入，蹦床操显示五项和裁判长扣分', () => {
   const participant = { _id: 'athlete', schoolName: '单位', checkInStatus: 'checked' };
   const html = renderPage('大网U10组 男子 大网U10组蹦床个人', [participant]);
   assert.equal((html.match(/<input\b/g) || []).length, 16);
   assert.ok(!html.includes('动作表难度'));
   assert.ok(!html.includes('待补录'));
   assert.ok(html.includes('D分') && html.includes('难度'));
-  assert.equal((renderPage('混合集体 小网小学组 小网小学组蹦床操', [participant]).match(/<input\b/g) || []).length, 3);
+  const routine = renderPage('混合集体 小网小学组 小网小学组蹦床操', [participant]);
+  assert.equal((routine.match(/<input\b/g) || []).length, 6);
+  assert.ok(routine.includes('完成') && routine.includes('艺术') && routine.includes('难度'));
 });
 
 test('空场次显示缺少名单的原因和重新加载入口，避免只剩表头', () => {

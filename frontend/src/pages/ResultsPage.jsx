@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getRankingProjectName } from '../utils/collectiveRanking.mjs';
+import { hasLegacyLargeScore } from '../utils/trampolineRegistration';
 
 import { useNavigate } from 'react-router-dom';
 import {
@@ -2118,6 +2119,7 @@ const ResultsPage = () => {
           {error}
         </Alert>
       )}
+      {isTrampolineCompetition(competitions.find(c => c._id === filters.competitionId)) && results.some(result => (result.details?.scoringType === 'large' || /大网/.test(result.schedule?.name || '')) && hasLegacyLargeScore(result)) && <Alert severity="warning" sx={{ mb: 3 }}>部分大网成绩按旧规则计算，暂不能作为新规则成绩使用。请管理员确认后清空相应测试成绩并重新录分。</Alert>}
 
       {/* 加载中 */}
       {loading ? (
