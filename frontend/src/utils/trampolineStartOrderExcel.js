@@ -1,6 +1,6 @@
 import XLSX from 'xlsx-js-style';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { combinedRunAsSchedule } from './trampolineCombinedRunRoster.js';
+import { combinedRunAsSchedule, getCombinedRunOrder } from './trampolineCombinedRunRoster.js';
 import { compareCourts } from './courtSort.js';
 
 const idOf = value => String(value?._id || value || '');
@@ -100,7 +100,16 @@ export function makeTrampolineStartOrderWorkbook(competition, sections, selected
       const roundStart = rows.length;
       for (const entry of round.entries) {
         const groups = [];
-        if (entry.isCombinedRun) {
+        if (entry.isCombinedRun && entry.orderMode === 'mixed') {
+          for (const item of getCombinedRunOrder(entry)) {
+            const group = entry.groups.find(g => idOf(g.schedule) === item.schedule);
+            const person = group?.roster.find(p => idOf(p) === item.participant);
+            if (!person) throw new Error(`“${entry.name}”的混排名单已变更，请先核对场次`);
+            const previous = groups[groups.length - 1];
+            if (previous?.schedule === item.schedule) previous.participants.push(person);
+            else groups.push({ schedule: item.schedule, name: group.displayName, participants: [person], mixed: true });
+          }
+        } else if (entry.isCombinedRun) {
           for (const group of entry.groups || []) {
             groups.push({ name: group.displayName || '', participants: group.roster || [] });
           }
@@ -117,7 +126,7 @@ export function makeTrampolineStartOrderWorkbook(competition, sections, selected
               const r = push(['', i ? '' : age, i ? '' : event, `${i + 1}. ${name}${members ? `  ${members}人` : '（人数未填写）'}`]); merge(r, 3, r, 8);
             });
           } else {
-            const first = push(['', age, event, `${genderLabel(entry.gender) || ''}${people.length}人：`]); merge(first, 3, first, 8);
+            const first = push(['', age, event, group.mixed ? `${genderLabel(entry.gender) || ''}出场选手：` : `${genderLabel(entry.gender) || ''}${people.length}人：`]); merge(first, 3, first, 8);
             for (let i = 0; i < people.length; i += 6) push(['', '', '', ...people.slice(i, i + 6).map(p => p.name || p.user?.name || '未命名')]);
           }
           const end = rows.length - 1; merge(start, 1, end, 1); merge(start, 2, end, 2);

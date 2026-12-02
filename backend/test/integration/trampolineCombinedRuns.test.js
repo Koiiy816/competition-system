@@ -54,3 +54,34 @@ test('合并场次保留原赛程、按选择顺序保存并向原年龄组录�
     assert.equal(await Result.countDocuments({ competition: competition._id }), 1);
   } finally { await f.close(); }
 });
+
+test('混排顺序完整校验，男女分场且成绩留在原赛程', async () => {
+  const f = await createFixture();
+  try {
+    const Competition = require('../../models/Competition');
+    const Schedule = require('../../models/Schedule');
+    const Result = require('../../models/Result');
+    const competition = await Competition.create(buildTrampolineCompetition(f.users.admin._id));
+    const people = await Promise.all(['male', 'male', 'male', 'female'].map((gender, index) => f.Participant.create({ competition: competition.id, user: f.users.organization.id, name: `混排${index}`, gender, type: 'individual', event: '大网个人', checkInStatus: 'checked', isCheckedIn: true })));
+    const schedules = await Promise.all([['U14组 大网个人', [people[0]._id, people[1]._id, people[3]._id]], ['U8组 大网个人', [people[2]._id]]].map(([name, participants]) => Schedule.create({ competition: competition.id, name, startTime: new Date(), endTime: new Date(), location: '测试场', participants })));
+    const path = `/competitions/${competition.id}/schedules/trampoline-large-combined-runs`;
+    const groups = [{ schedule: schedules[0].id, participants: [people[0].id, people[1].id] }, { schedule: schedules[1].id, participants: [people[2].id] }];
+    const performanceOrder = [{ schedule: schedules[0].id, participant: people[0].id }, { schedule: schedules[1].id, participant: people[2].id }, { schedule: schedules[0].id, participant: people[1].id }];
+    const body = { name: '男子混排', gender: 'male', scheduleDate: '2026-12-06', timeSlot: '下午', court: '一号', groups, orderMode: 'mixed', performanceOrder };
+    assert.equal((await f.request(path, { role: 'admin', method: 'POST', body: { ...body, performanceOrder: performanceOrder.slice(1) } })).status, 400);
+    assert.equal((await f.request(path, { role: 'admin', method: 'POST', body: { ...body, performanceOrder: [performanceOrder[0], performanceOrder[0], performanceOrder[2]] } })).status, 400);
+    assert.equal((await f.request(path, { role: 'admin', method: 'POST', body: { ...body, groups: [{ ...groups[0], participants: [people[3].id] }, groups[1]] } })).status, 400);
+    const created = await f.request(path, { role: 'admin', method: 'POST', body });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.deepEqual(created.body.data.performanceOrder.map(item => [item.schedule, item.participant]), performanceOrder.map(item => [item.schedule, item.participant]));
+    const saved = (await f.request(path, { role: 'admin' })).body.data[0];
+    assert.equal(saved.orderMode, 'mixed');
+    assert.equal((await f.request(`${path}/${saved._id}`, { role: 'admin', method: 'PUT', body: { ...body, orderMode: undefined, version: saved.__v } })).status, 409);
+    for (const item of performanceOrder) for (const routineIndex of [0, 1]) {
+      const response = await f.request(`/competitions/${competition.id}/results/submit`, { role: 'admin', method: 'POST', body: { scheduleId: item.schedule, participantId: item.participant, routineIndex, scores: [6, 7, 8, 9, 1, 10, 0], deduction: 0 } });
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+    }
+    const results = await Result.find({ competition: competition.id }).lean();
+    for (const item of performanceOrder) assert.ok(results.some(result => String(result.schedule) === item.schedule && String(result.participant) === item.participant && result.status === 'verified'));
+  } finally { await f.close(); }
+});

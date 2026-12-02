@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, List, ListItem, ListItemText, MenuItem, Paper, TextField, Typography } from '@mui/material';
 import scheduleService from '../services/scheduleService';
 import { trampolineGenderGroup } from '../utils/trampolineResultGrouping';
+import { groupedPerformanceOrder, getCombinedRunOrder } from '../utils/trampolineCombinedRunRoster';
 
 const message = error => error?.response?.data?.message || error?.message || '操作失败';
 const move = (items, index, offset) => {
@@ -18,11 +19,19 @@ export default function TrampolineCombinedRuns({ competitionId, schedules, compe
   useEffect(() => { refresh().catch(e => setError(message(e))); }, [competitionId]);
   const byId = new Map(schedules.map(s => [String(s._id), s]));
   const candidates = schedules.filter(s => /大网/.test(s.name || ''));
-  const set = changes => setDraft(current => ({ ...current, ...changes }));
+  const set = changes => setDraft(current => {
+    if (!changes.groups) return { ...current, ...changes };
+    const available = groupedPerformanceOrder(changes.groups);
+    if (current.orderMode !== 'mixed') return { ...current, ...changes, performanceOrder: available };
+    const keys = new Set(available.map(item => `${item.schedule}:${item.participant}`));
+    const previous = (current.performanceOrder || []).filter(item => keys.has(`${item.schedule}:${item.participant}`));
+    const seen = new Set(previous.map(item => `${item.schedule}:${item.participant}`));
+    return { ...current, ...changes, performanceOrder: [...previous, ...available.filter(item => !seen.has(`${item.schedule}:${item.participant}`))] };
+  });
   const start = run => {
     setError('');
-    setDraft(run ? { ...run, groups: run.groups.map(g => ({ schedule: String(g.schedule), participants: g.participants.map(String) })), version: run.__v }
-      : { name: '', gender: 'male', scheduleDate: competition?.startDate?.slice(0, 10) || '', timeSlot: '下午', exactTime: '', court: '', groups: [] });
+    setDraft(run ? { ...run, groups: run.groups.map(g => ({ schedule: String(g.schedule), participants: g.participants.map(String) })), performanceOrder: getCombinedRunOrder(run), version: run.__v }
+      : { name: '', gender: 'male', scheduleDate: competition?.startDate?.slice(0, 10) || '', timeSlot: '下午', exactTime: '', court: '', groups: [], orderMode: 'grouped', performanceOrder: [] });
   };
   const toggle = schedule => {
     const id = String(schedule._id);
@@ -45,7 +54,7 @@ export default function TrampolineCombinedRuns({ competitionId, schedules, compe
     {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
     {runs.map(run => <Paper key={run._id} variant="outlined" sx={{ p: 2, mt: 1 }}>
       <Typography fontWeight="bold">{run.name} · {run.gender === 'male' ? '男子' : '女子'} · {run.status === 'completed' ? '已结束' : '进行中'}</Typography>
-      <Typography variant="body2">{run.scheduleDate} {run.timeSlot} {run.exactTime} · {run.court} · {run.groups.map(g => byId.get(String(g.schedule))?.name || '原赛程已不存在').join(' → ')}</Typography>
+      <Typography variant="body2">{run.scheduleDate} {run.timeSlot} {run.exactTime} · {run.court} · {run.orderMode === 'mixed' ? '跨组混排' : run.groups.map(g => byId.get(String(g.schedule))?.name || '原赛程已不存在').join(' → ')}</Typography>
       {run.groups.map(group => {
         const schedule = byId.get(String(group.schedule));
         const included = new Set(group.participants.map(String));
@@ -71,16 +80,27 @@ export default function TrampolineCombinedRuns({ competitionId, schedules, compe
         </Box>
         <Typography fontWeight="bold">选择年龄组</Typography>
         <List dense>{candidates.map(s => <ListItem key={s._id}><Checkbox checked={draft.groups.some(g => g.schedule === String(s._id))} onChange={() => toggle(s)} /><ListItemText primary={s.name} /></ListItem>)}</List>
-        <Typography fontWeight="bold">现场顺序（先年龄组，再选手）</Typography>
+        <TextField select fullWidth label="出场排序方式" value={draft.orderMode || 'grouped'} onChange={e => set({ orderMode: e.target.value })} sx={{ mb: 2 }}>
+          <MenuItem value="grouped">按年龄组依次上场</MenuItem><MenuItem value="mixed">跨年龄组混排</MenuItem>
+        </TextField>
+        {draft.orderMode === 'mixed' && <Paper variant="outlined" sx={{ p: 1, mt: 1 }}>
+          <Alert severity="info">同一性别的选手按以下顺序上场，成绩仍归原年龄组；新增选手可在下方加入。</Alert>
+          <Button size="small" onClick={() => { const shuffled = [...draft.performanceOrder]; for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; } set({ performanceOrder: shuffled }); }}>随机打乱</Button>
+          {draft.performanceOrder.map((entry, index) => { const schedule = byId.get(entry.schedule); const person = (schedule?.participants || []).find(p => String(p._id) === entry.participant); return <Box key={`${entry.schedule}:${entry.participant}`} sx={{ display: 'flex', alignItems: 'center' }}>
+            <Typography variant="body2" sx={{ flex: 1 }}>{index + 1}. {person?.name || '选手已不在原名单'} · {schedule?.name || '原赛程已不存在'}</Typography>
+            <Button size="small" disabled={!index} onClick={() => set({ performanceOrder: move(draft.performanceOrder, index, -1) })}>上移</Button><Button size="small" disabled={index === draft.performanceOrder.length - 1} onClick={() => set({ performanceOrder: move(draft.performanceOrder, index, 1) })}>下移</Button>
+          </Box>; })}
+        </Paper>}
+        <Typography fontWeight="bold">{draft.orderMode === 'mixed' ? '管理各组名单' : '现场顺序（先年龄组，再选手）'}</Typography>
         {draft.groups.map((group, index) => {
           const schedule = byId.get(group.schedule); const participants = new Map((schedule?.participants || []).map(p => [String(p._id), p]));
           return <Paper key={group.schedule} variant="outlined" sx={{ p: 1, mt: 1 }}>
-            <Box><b>{index + 1}. {schedule?.name || '原赛程已不存在'}</b><Button size="small" disabled={!index} onClick={() => set({ groups: move(draft.groups, index, -1) })}>上移组别</Button><Button size="small" disabled={index === draft.groups.length - 1} onClick={() => set({ groups: move(draft.groups, index, 1) })}>下移组别</Button></Box>
+            <Box><b>{index + 1}. {schedule?.name || '原赛程已不存在'}</b>{draft.orderMode !== 'mixed' && <><Button size="small" disabled={!index} onClick={() => set({ groups: move(draft.groups, index, -1) })}>上移组别</Button><Button size="small" disabled={index === draft.groups.length - 1} onClick={() => set({ groups: move(draft.groups, index, 1) })}>下移组别</Button></>}</Box>
             {!group.participants.length && <Alert severity="warning">该组没有所选性别的选手，请取消选择或核对报名资料。</Alert>}
             {(schedule?.participants || []).filter(p => trampolineGenderGroup(p.gender) === (draft.gender === 'male' ? '男子' : '女子') && !group.participants.includes(String(p._id))).map(p => <Button key={p._id} size="small" onClick={() => set({ groups: draft.groups.map((g, i) => i === index ? { ...g, participants: [...g.participants, String(p._id)] } : g) })}>加入新选手：{p.name}</Button>)}
             {group.participants.map((pid, pi) => <Box key={pid} sx={{ display: 'flex', alignItems: 'center' }}><Typography variant="body2" sx={{ flex: 1 }}>{pi + 1}. {participants.get(pid)?.name || '选手已不在原名单，请取消该组并重新选择'}</Typography>
-              <Button size="small" disabled={!pi} onClick={() => set({ groups: draft.groups.map((g, i) => i === index ? { ...g, participants: move(g.participants, pi, -1) } : g) })}>上移</Button>
-              <Button size="small" disabled={pi === group.participants.length - 1} onClick={() => set({ groups: draft.groups.map((g, i) => i === index ? { ...g, participants: move(g.participants, pi, 1) } : g) })}>下移</Button>{!participants.has(pid) && <Button size="small" color="error" onClick={() => set({ groups: draft.groups.map((g, i) => i === index ? { ...g, participants: g.participants.filter(id => id !== pid) } : g) })}>移除失效名单</Button>}</Box>)}
+              {draft.orderMode !== 'mixed' && <><Button size="small" disabled={!pi} onClick={() => set({ groups: draft.groups.map((g, i) => i === index ? { ...g, participants: move(g.participants, pi, -1) } : g) })}>上移</Button>
+              <Button size="small" disabled={pi === group.participants.length - 1} onClick={() => set({ groups: draft.groups.map((g, i) => i === index ? { ...g, participants: move(g.participants, pi, 1) } : g) })}>下移</Button></>}{!participants.has(pid) && <Button size="small" color="error" onClick={() => set({ groups: draft.groups.map((g, i) => i === index ? { ...g, participants: g.participants.filter(id => id !== pid) } : g) })}>移除失效名单</Button>}</Box>)}
           </Paper>;
         })}
       </DialogContent>}

@@ -29,7 +29,7 @@ import { useAuth } from '../contexts/AuthContext';
 import DivingStartOrderPrint from '../components/DivingStartOrderPrint';
 import CollectiveSplitDialog from '../components/CollectiveSplitDialog';
 import TrampolineCombinedRuns from '../components/TrampolineCombinedRuns';
-import { combinedRunAsSchedule } from '../utils/trampolineCombinedRunRoster';
+import { combinedRunAsSchedule, getCombinedRunOrder } from '../utils/trampolineCombinedRunRoster';
 import { collectTrampolineRounds, findPreparationGaps, findUnscheduledTrampolineEntries, saveTrampolineStartOrderWorkbook } from '../utils/trampolineStartOrderExcel';
 import { getSportType, isDivingCompetition, isTrampolineCompetition } from '../utils/competitionType';
 import { getScheduleDisplayName } from '../utils/trampolineRegistration';
@@ -1550,7 +1550,8 @@ const CompetitionScheduleManagementPage = () => {
         <Typography variant="h4" align="center">{competition?.name} · 大网合并场次出场顺序</Typography>
         {independentRuns.map(run => <Box key={run._id} sx={{ my: 3, breakInside: 'avoid' }}>
           <Typography variant="h6">{run.name} · {run.scheduleDate} {run.timeSlot} {run.exactTime} · {run.court}</Typography>
-          {run.groups.map(group => { const schedule = schedules.find(s => s._id === String(group.schedule)); return <Box key={String(group.schedule)}><Typography fontWeight="bold">{schedule?.name || '原赛程已不存在'}</Typography><ol>{group.participants.map(pid => { const person = schedule?.participants?.find(p => String(p._id) === String(pid)); return <li key={String(pid)}>{person ? `${person.name || person.user?.name || '未命名'}　${person.schoolName || ''}` : '名单已变更，请重新核对'}</li>; })}</ol></Box>; })}
+          {run.orderMode === 'mixed' ? <ol>{getCombinedRunOrder(run).map(entry => { const schedule = schedules.find(s => s._id === entry.schedule); const person = schedule?.participants?.find(p => String(p._id) === entry.participant); return <li key={`${entry.schedule}:${entry.participant}`}>{person ? `${person.name || person.user?.name || '未命名'}　${schedule?.name || ''}　${person.schoolName || ''}` : '名单已变更，请重新核对'}</li>; })}</ol>
+            : run.groups.map(group => { const schedule = schedules.find(s => s._id === String(group.schedule)); return <Box key={String(group.schedule)}><Typography fontWeight="bold">{schedule?.name || '原赛程已不存在'}</Typography><ol>{group.participants.map(pid => { const person = schedule?.participants?.find(p => String(p._id) === String(pid)); return <li key={String(pid)}>{person ? `${person.name || person.user?.name || '未命名'}　${person.schoolName || ''}` : '名单已变更，请重新核对'}</li>; })}</ol></Box>; })}
         </Box>)}
       </Box>}
 

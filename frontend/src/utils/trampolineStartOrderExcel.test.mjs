@@ -51,6 +51,18 @@ test('已排程原赛程只保留未纳入合并场次的选手', () => {
   assert.deepEqual(sections[0].rounds[1].entries[0].participants.map(p => p.name), ['甲']);
 });
 
+test('混排 Excel 保持跨年龄组顺序并显示各自组别', () => {
+  const schedules = [{ _id: 'u14', name: 'U14组 大网个人', participants: [{ _id: 'a', name: '甲' }, { _id: 'b', name: '乙' }] }, { _id: 'u8', name: 'U8组 大网个人', participants: [{ _id: 'c', name: '丙' }] }];
+  const run = { name: '男子混排', gender: 'male', scheduleDate: '2026-12-06', timeSlot: '下午', court: '一号', exactTime: '14:30-15:10', orderMode: 'mixed', groups: [{ schedule: 'u14', participants: ['a', 'b'] }, { schedule: 'u8', participants: ['c'] }], performanceOrder: [{ schedule: 'u14', participant: 'a' }, { schedule: 'u8', participant: 'c' }, { schedule: 'u14', participant: 'b' }] };
+  const sections = collectTrampolineRounds(schedules, [run]);
+  const sheet = makeTrampolineStartOrderWorkbook({}, sections).Sheets['运动员出场顺序'];
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+  const text = rows.map(row => row.join(' ')).join('\n');
+  assert.ok(text.indexOf('甲') < text.indexOf('丙') && text.indexOf('丙') < text.indexOf('乙'));
+  assert.equal(rows.filter(row => row[1] === 'U14组').length, 2);
+  assert.equal(rows.filter(row => row[1] === 'U8组').length, 1);
+});
+
 test('相同时段合并为一轮，队伍人数来源于队员，已合并选手不重复', () => {
   const base = { scheduleDate: '2026-12-06', timeSlot: '上午', court: '一号场地', exactTime: '9:20-10:00' };
   const events = [

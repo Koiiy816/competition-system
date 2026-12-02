@@ -4,7 +4,7 @@ const Schedule = require('../models/Schedule');
 const Result = require('../models/Result');
 const CombinedRun = require('../models/TrampolineCombinedRun');
 const { getCompetitionSportType, SPORT_TYPES } = require('../utils/competitionType');
-const { validateCombinedRunGroups } = require('../utils/trampolineCombinedRun');
+const { validateCombinedRunGroups, validatePerformanceOrder } = require('../utils/trampolineCombinedRun');
 const { normalizeParticipantGender } = require('../utils/scheduleNaming');
 const { acquireCollectiveLock } = require('../utils/collectiveBatches');
 
@@ -24,7 +24,7 @@ exports.save = async (req, res, next) => {
     unlock = await acquireCollectiveLock(`trampoline-runs:${req.params.competitionId}`);
     const competition = await Competition.findById(req.params.competitionId);
     if (!competition || getCompetitionSportType(competition) !== SPORT_TYPES.TRAMPOLINE) return fail(res, 400, '仅蹦床比赛支持大网合并场次');
-    const { name, gender, groups, scheduleDate, timeSlot, exactTime, court, version } = req.body;
+    const { name, gender, groups, scheduleDate, timeSlot, exactTime, court, version, orderMode, performanceOrder } = req.body;
     if (!String(name || '').trim() || !String(scheduleDate || '').trim() || !String(timeSlot || '').trim() || !String(court || '').trim()) return fail(res, 400, '请填写场次名称、日期、时间段和场地');
     if (!Array.isArray(groups) || groups.some(group => !mongoose.isValidObjectId(group.schedule) || !Array.isArray(group.participants) || group.participants.some(id => !mongoose.isValidObjectId(id)))) return fail(res, 400, '场次名单格式无效');
     const schedules = await Schedule.find({ competition: competition._id, _id: { $in: groups.map(group => group.schedule) } }).populate('participants', 'gender');
@@ -36,10 +36,14 @@ exports.save = async (req, res, next) => {
     if (current && (!Number.isInteger(version) || current.__v !== version)) return fail(res, 409, '场次已被其他人修改，请刷新后重新核对');
     if (current && current.gender !== gender) return fail(res, 400, '已有场次不能直接更改性别');
     if (current?.status === 'completed') return fail(res, 409, '场次已结束，请先恢复场次再修改');
+    if (current?.orderMode === 'mixed' && orderMode == null) return fail(res, 409, '场次使用混排，请刷新页面后重新编辑');
+    const mode = orderMode || 'grouped';
+    if (!['grouped', 'mixed'].includes(mode)) return fail(res, 400, '出场排序方式无效');
+    if (mode === 'mixed') { const error = validatePerformanceOrder(groups, performanceOrder); if (error) return fail(res, 400, error); }
     const others = await CombinedRun.find({ competition: competition._id, ...(current ? { _id: { $ne: current._id } } : {}) });
     const assigned = new Set(others.flatMap(run => run.groups.flatMap(group => group.participants.map(id => `${group.schedule}:${id}`))));
     if (groups.some(group => group.participants.some(id => assigned.has(`${group.schedule}:${id}`)))) return fail(res, 409, '所选选手已安排在其他合并场次，请先调整原场次');
-    const data = { name: String(name).trim(), gender, scheduleDate, timeSlot, exactTime: exactTime || '', court, groups };
+    const data = { name: String(name).trim(), gender, scheduleDate, timeSlot, exactTime: exactTime || '', court, groups, orderMode: mode, performanceOrder: mode === 'mixed' ? performanceOrder : [] };
     let saved;
     if (current) {
       saved = await CombinedRun.findOneAndUpdate({ ...scopedRun(req), __v: version }, { $set: data, $inc: { __v: 1 } }, { new: true, runValidators: true });

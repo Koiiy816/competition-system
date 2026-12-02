@@ -11,6 +11,8 @@ const TrampolineCombinedRunSchema = new mongoose.Schema({
   court: { type: String, default: '' },
   order: { type: Number, default: 0 },
   status: { type: String, enum: ['scheduled', 'completed'], default: 'scheduled' },
+  orderMode: { type: String, enum: ['grouped', 'mixed'], default: 'grouped' },
+  performanceOrder: [{ _id: false, schedule: { type: mongoose.Schema.Types.ObjectId, ref: 'Schedule', required: true }, participant: { type: mongoose.Schema.Types.ObjectId, ref: 'Participant', required: true } }],
   // 显式保存已确认的参赛者，新增报名不会悄悄加入现场名单。
   groups: [{
     schedule: { type: mongoose.Schema.Types.ObjectId, ref: 'Schedule', required: true },

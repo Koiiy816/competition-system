@@ -28,4 +28,12 @@ function validateCombinedRunGroups(groups, schedules, gender) {
   return '';
 }
 
-module.exports = { validateCombinedRunGroups };
+function validatePerformanceOrder(groups, order) {
+  if (!Array.isArray(order)) return '请设置混排出场顺序';
+  const required = groups.flatMap(group => group.participants.map(id => `${group.schedule}:${id}`));
+  const submitted = order.map(item => `${item?.schedule}:${item?.participant}`);
+  if (submitted.length !== required.length || new Set(submitted).size !== submitted.length || submitted.some(key => !required.includes(key))) return '混排名单必须包含所选组别中的每位选手且只能出现一次';
+  return '';
+}
+
+module.exports = { validateCombinedRunGroups, validatePerformanceOrder };

@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getTrampolineJudgeIndex, getTrampolineScoringOptions, hasLegacyLargeScore } from '../utils/trampolineRegistration';
 import { trampolineGenderGroup } from '../utils/trampolineResultGrouping';
 import { sortScoreNavigation, scorePagePath } from '../utils/combinedRunSort';
+import { getCombinedRunOrder } from '../utils/trampolineCombinedRunRoster';
 
 export default function TrampolineCombinedScorePage() {
   const { id, runId } = useParams(); const navigate = useNavigate(); const { user } = useAuth();
@@ -25,6 +26,7 @@ export default function TrampolineCombinedScorePage() {
       const list = await scheduleService.listTrampolineCombinedRuns(id);
       const current = (list.data || []).find(item => item._id === runId);
       if (!current) throw new Error('合并场次不存在或已解除');
+      getCombinedRunOrder(current);
       const data = await Promise.all(current.groups.map(async group => {
         const [schedule, score] = await Promise.all([scheduleService.getSchedule(id, group.schedule), resultService.getResults(id, { scheduleId: group.schedule, limit: 1000 })]);
         const byId = new Map((schedule.data.participants || []).map(p => [String(p._id), p]));
@@ -75,6 +77,10 @@ export default function TrampolineCombinedScorePage() {
   };
   if (loading) return <Container sx={{ mt: 4 }}><CircularProgress /></Container>;
   const options = getTrampolineScoringOptions(competition, groups[0]?.schedule);
+  const displayGroups = run?.orderMode === 'mixed' && groups.length ? getCombinedRunOrder(run).map(entry => {
+    const group = groups.find(item => String(item.schedule._id) === entry.schedule);
+    return { ...group, participants: group.participants.filter(person => String(person._id) === entry.participant) };
+  }) : groups;
   let sequence = 0;
   return <Container maxWidth={false} sx={{ mt: 3, mb: 4 }}>
     <Button onClick={() => navigate(`/competitions/${id}/score`)}>返回场次选择</Button>
@@ -88,7 +94,7 @@ export default function TrampolineCombinedScorePage() {
       </Box>
       <Typography sx={{ mb: 2 }}>{run.scheduleDate} {run.timeSlot} {run.exactTime} · {run.court}</Typography>
       <Alert severity="info" sx={{ mb: 2 }}>按下列顺序连续打分，每位选手的成绩保存到其原年龄组。成绩和奖项按年龄及性别分开计算。</Alert>
-      <Box sx={{ minWidth: 0 }}>{groups.map(group => <Box key={group.schedule._id} component="section" sx={{ mb: 2, minWidth: 0 }}>
+      <Box sx={{ minWidth: 0 }}>{displayGroups.map((group, groupIndex) => <Box key={`${group.schedule._id}-${groupIndex}`} component="section" sx={{ mb: 2, minWidth: 0 }}>
         <Typography variant="h6" sx={{ bgcolor: '#e3f2fd', p: 1.5, mb: 1, borderRadius: 1, overflowWrap: 'anywhere' }}>{group.schedule.name} · {run.gender === 'male' ? '男子' : '女子'}</Typography>
         {group.participants.map(participant => {
           const index = sequence++; const result = results[`${group.schedule._id}:${participant._id}`];
