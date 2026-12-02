@@ -31,12 +31,14 @@ import competitionService from '../services/competitionService';
 import { useAuth } from '../contexts/AuthContext';
 import BrandWatermark from '../components/BrandWatermark';
 import { sportTypeLabel } from '../utils/competitionType';
+import { getCompetitionEntryActions } from '../utils/competitionEntryActions';
 
 const CompetitionsPage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, isAuthenticated, loading: authLoading } = useAuth();
   const isAdmin = user?.roles?.includes('admin');
+  const { canScore, isScoringView } = getCompetitionEntryActions(user, searchParams.get('view'));
   const workspaceSportType = searchParams.get('sportType') || '';
   const workspaceLabel = { wushu: '武术', diving: '跳水', trampoline: '蹦床' }[workspaceSportType] || '';
   
@@ -157,7 +159,9 @@ const CompetitionsPage = () => {
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
     if (name === 'sportType') {
-      navigate(value ? `/competitions?sportType=${value}` : '/competitions');
+      const params = new URLSearchParams(searchParams);
+      if (value) params.set('sportType', value); else params.delete('sportType');
+      navigate(`/competitions${params.size ? `?${params}` : ''}`);
       return;
     }
     setFilters(prev => ({
@@ -176,7 +180,10 @@ const CompetitionsPage = () => {
   // 处理重置过滤器
   const handleResetFilters = () => {
     // “清除筛选”代表离开当前工作区，回到管理员可查看的全部赛事。
-    navigate('/competitions');
+    const params = new URLSearchParams(searchParams);
+    params.delete('sportType');
+    params.delete('workspace');
+    navigate(`/competitions${params.size ? `?${params}` : ''}`);
     setFilters({
       search: '',
       status: '',
@@ -213,14 +220,14 @@ const CompetitionsPage = () => {
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Box>
           <Typography variant="h4" component="h1">
-            {workspaceLabel ? `${workspaceLabel}赛事工作区` : '全部赛事'}
+            {isScoringView ? `${workspaceLabel || ''}比赛打分 - 选择赛事` : workspaceLabel ? `${workspaceLabel}赛事工作区` : '全部赛事'}
           </Typography>
           {workspaceLabel && <Typography color="text.secondary" sx={{ mt: .5 }}>当前仅显示{workspaceLabel}赛事</Typography>}
         </Box>
         
         <Box sx={{ display: 'flex', gap: 1 }}>
-          {workspaceLabel && <Button variant="outlined" onClick={() => navigate('/competitions')}>查看全部赛事</Button>}
-          {canCreateCompetition && (
+          {workspaceLabel && <Button variant="outlined" onClick={handleResetFilters}>查看全部赛事</Button>}
+          {canCreateCompetition && !isScoringView && (
             <Button
               variant="contained"
               startIcon={<AddIcon />}
@@ -424,8 +431,9 @@ const CompetitionsPage = () => {
                       <Divider />
                       
                       <CardActions>
-                        <Button size="small" onClick={() => navigate(`/competitions/${competition._id}`)}>查看详情</Button>
-                        {isAdmin && (
+                        {!isScoringView && <Button size="small" onClick={() => navigate(`/competitions/${competition._id}`)}>查看详情</Button>}
+                        {canScore && <Button size="small" color="primary" variant="contained" onClick={() => navigate(`/competitions/${competition._id}/score`)}>比赛打分</Button>}
+                        {isAdmin && !isScoringView && (
                           <Button 
                             size="small" 
                             color="primary"
@@ -434,7 +442,7 @@ const CompetitionsPage = () => {
                             查看报名情况
                           </Button>
                         )}
-                        {competition.status === 'registration' && isAuthenticated && !isAdmin && (
+                        {isAuthenticated && getCompetitionEntryActions(user, searchParams.get('view'), competition.status).showRegistration && (
                           <Button 
                             size="small" 
                             color="primary" 

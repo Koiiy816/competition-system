@@ -143,7 +143,7 @@ const MainLayout = () => {
       pages.push({ title: '赛程', path: '/schedule' });
       pages.push({ title: '参赛者管理', path: '/admin/participants' });
       pages.push({ title: '检录', path: '/checkin' });
-      pages.push({ title: '裁判打分', path: '/competitions' });
+      pages.push({ title: '裁判打分', path: '/competitions?view=scoring' });
       pages.push({ title: '成绩', path: '/results' });
       pages.push({ title: '创建比赛', path: '/admin/competitions/create' });
       pages.push({ title: '后台管理', path: '/admin' });
@@ -174,7 +174,7 @@ const MainLayout = () => {
       
       // 裁判专用入口 (主裁判、裁判)
       if (user.roles.includes('chief_referee') || user.roles.includes('referee')) {
-        pages.push({ title: '裁判打分', path: '/competitions' }); // 临时入口，后续可改成单独的赛程列表
+        pages.push({ title: '裁判打分', path: '/competitions?view=scoring' });
       }
     }
 

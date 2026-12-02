@@ -1142,7 +1142,7 @@ export default function CompetitionDetailsPage({ isCreate = false, isEdit = fals
       <Box sx={{ p: 3 }}>
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', mb: 3 }}>
           <Box>
-            {!isAdminOrOrganizer && user && competition?.status === 'registration' && (
+            {!isAdminOrOrganizer && user?.roles?.includes('organization') && competition?.status === 'registration' && (
               <Button 
                 variant="contained" 
                 color="primary"
@@ -1332,7 +1332,7 @@ export default function CompetitionDetailsPage({ isCreate = false, isEdit = fals
             <Typography color="textSecondary">暂无比赛项目</Typography>
           )}
 
-          {!isAdminOrOrganizer && user && competition?.status === 'registration' && (
+          {!isAdminOrOrganizer && user?.roles?.includes('organization') && competition?.status === 'registration' && (
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 3 }}>
               <Button 
                 variant="contained" 

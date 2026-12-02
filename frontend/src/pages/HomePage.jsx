@@ -38,7 +38,7 @@ const roleHomeContent = {
     title: '统筹赛程、检录与裁判工作',
     description: '在同一入口处理赛程安排、检录进度、裁判打分和动作表相关工作。',
     primaryAction: { label: '查看赛程', path: '/schedule' },
-    secondaryAction: { label: '进入裁判打分', path: '/competitions' },
+    secondaryAction: { label: '进入裁判打分', path: '/competitions?view=scoring' },
     sectionTitle: '常用执裁功能',
     sectionDescription: '仅展示主裁判当前可使用的工作入口。'
   },
@@ -46,7 +46,7 @@ const roleHomeContent = {
     badge: '比赛裁判工作台',
     title: '查看赛程并完成裁判打分',
     description: '按赛事安排进入对应场次，完成裁判打分并查询蹦床专项动作资料。',
-    primaryAction: { label: '进入裁判打分', path: '/competitions' },
+    primaryAction: { label: '进入裁判打分', path: '/competitions?view=scoring' },
     secondaryAction: { label: '查看赛程', path: '/schedule' },
     sectionTitle: '常用裁判功能',
     sectionDescription: '仅展示裁判当前可使用的工作入口。'
@@ -74,11 +74,11 @@ const roleQuickLinks = {
   chief_referee: [
     { title: '赛事赛程', description: '查看赛程安排与比赛场次。', path: '/schedule', color: '#245fa6' },
     { title: '检录管理', description: '确认选手到场、缺席等检录状态。', path: '/checkin', color: '#0f766e' },
-    { title: '裁判打分', description: '进入赛事场次并完成评分。', path: '/competitions', color: '#7c3aed' },
+    { title: '裁判打分', description: '进入赛事场次并完成评分。', path: '/competitions?view=scoring', color: '#7c3aed' },
     { title: '动作资料', description: '补录或查询跳水、蹦床专项动作资料。', path: '/diving-action-plans', color: '#0369a1' }
   ],
   referee: [
-    { title: '裁判打分', description: '进入赛事场次并完成评分。', path: '/competitions', color: '#7c3aed' },
+    { title: '裁判打分', description: '进入赛事场次并完成评分。', path: '/competitions?view=scoring', color: '#7c3aed' },
     { title: '赛事赛程', description: '查看当前比赛的场次安排。', path: '/schedule', color: '#245fa6' },
     { title: '蹦床动作表', description: '补录或查询蹦床专项动作资料。', path: '/trampoline-action-plans', color: '#047857' }
   ],
