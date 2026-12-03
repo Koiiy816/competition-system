@@ -1030,7 +1030,10 @@ const ResultsPage = () => {
 
             // 团体分计入逻辑
             let shouldCountForTeam = false;
-            if (top3ThenPercentageMode) {
+            if (trampolineCompetition) {
+              // 蹦床赛事只发布个人/集体项目成绩与奖项，不计算团体总分。
+              shouldCountForTeam = false;
+            } else if (top3ThenPercentageMode) {
               shouldCountForTeam = countsForTeamScoring(scheduleName, scheduleResults)
                 && eligibleTeamParticipantKeys.has(getParticipantScoreKey(result.participant))
                 && averagePoints > 0;
@@ -1118,7 +1121,8 @@ const ResultsPage = () => {
     });
 
     // 将团体分对象转为数组并按总分降序排序
-    const teamRankingsArray = Object.values(teamScores).sort((a, b) => b.totalPoints - a.totalPoints);
+    const teamRankingsArray = isTrampolineCompetition(selectedCompetitionForRules)
+      ? [] : Object.values(teamScores).sort((a, b) => b.totalPoints - a.totalPoints);
 
     setProcessedData({ groupedResults: grouped, teamRankings: teamRankingsArray });
   }, [results, competitions, filters.competitionId]);
@@ -1410,6 +1414,10 @@ const ResultsPage = () => {
 
   // 渲染成绩列表
   const selectedCompetitionForDisplay = competitions.find(c => c._id === filters.competitionId);
+  const trampolineWorkspace = isTrampolineCompetition(selectedCompetitionForDisplay);
+  useEffect(() => {
+    if (trampolineWorkspace && tabValue === 2) setTabValue(0);
+  }, [trampolineWorkspace, tabValue]);
   const showPrizeLevels = usesPrizeLevelAwards(selectedCompetitionForDisplay);
   const renderRank = (rank) => {
     if (rank === 1) return <Chip label="1" sx={{ bgcolor: 'gold', color: 'white', fontWeight: 'bold' }} size="small" />;
@@ -2189,11 +2197,11 @@ const ResultsPage = () => {
                   icon={<EmojiEventsIcon />} 
                   iconPosition="start"
                 />
-                <Tab 
+                {!trampolineWorkspace && <Tab
                   label="团体总分" 
                   icon={<FlagIcon />} 
                   iconPosition="start"
-                />
+                />}
               </Tabs>
             </Paper>
           )}
@@ -2265,7 +2273,7 @@ const ResultsPage = () => {
             {renderRankings()}
           </TabPanel>
 
-          {!isSpectatorOnly && (
+          {!isSpectatorOnly && !trampolineWorkspace && (
             <TabPanel value={tabValue} index={2}>
               {renderTeamRankings()}
             </TabPanel>
@@ -2338,7 +2346,7 @@ const ResultsPage = () => {
           onClose={() => setPrintAllModalOpen(false)}
           groupedResults={processedData.groupedResults}
           competition={competitions.find(c => c._id === filters.competitionId)}
-          teamRankings={processedData.teamRankings}
+          teamRankings={trampolineWorkspace ? [] : processedData.teamRankings}
         />
       )}
       {trampolineAnnouncement && (
@@ -2356,3 +2364,4 @@ const ResultsPage = () => {
 };
 
 export default ResultsPage;
+
