@@ -676,7 +676,7 @@ const ResultsPage = () => {
     const grouped = results.reduce((groups, result) => {
       const originalName = getRankingProjectName(result.schedule);
       const scheduleName = isTrampolineCompetition(currentCompetition)
-        ? trampolineResultGroupName(result, originalName) : originalName;
+        ? trampolineResultGroupName(result, originalName, currentCompetition) : originalName;
       if (!groups[scheduleName]) {
         groups[scheduleName] = [];
       }

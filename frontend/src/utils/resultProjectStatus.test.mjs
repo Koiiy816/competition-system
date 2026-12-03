@@ -20,6 +20,17 @@ test('统一排名的项目需全部分场结束；尚无公布成绩的批次�
   assert.equal(getResultProjectStatus('集体拳', [first, { ...second, status: 'completed' }]), 'completed');
 });
 
+test('本届大网男女共同成绩组在两个分场及名单全部完成后才结束', () => {
+  const competition = { name: '2026年深圳市青少年（儿童）蹦床公开赛' };
+  const schedules = [{ _id: 'a', name: 'U8组 大网个人', status: 'ongoing', participants: [{ _id: 'm', gender: 'male' }, { _id: 'f', gender: 'female' }] }];
+  const runs = [{ gender: 'male', status: 'completed', groups: [{ schedule: 'a', participants: ['m'] }] }, { gender: 'female', status: 'scheduled', groups: [{ schedule: 'a', participants: ['f'] }] }];
+  assert.equal(getResultProjectStatus('U8组 大网个人', schedules, competition, runs), 'ongoing');
+  runs[1].status = 'completed';
+  assert.equal(getResultProjectStatus('U8组 大网个人', schedules, competition, runs), 'completed');
+  schedules[0].participants.push({ _id: 'new', gender: 'female' });
+  assert.equal(getResultProjectStatus('U8组 大网个人', schedules, competition, runs), 'ongoing');
+});
+
 test('合并项目按同组别的全部子项和批次判断，缺少子项时不能显示已结束', () => {
   const competition = { events: [{ name: '全能', isCombinedEvent: true, subEvents: ['拳', '剑'] }] };
   const schedules = [
