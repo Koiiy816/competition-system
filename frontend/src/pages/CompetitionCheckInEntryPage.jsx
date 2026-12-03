@@ -20,6 +20,7 @@ import {
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import scheduleService from '../services/scheduleService';
 import { sortScoreNavigation } from '../utils/combinedRunSort';
+import { combinedRunAsSchedule } from '../utils/trampolineCombinedRunRoster';
 
 const normalizeCheckInStatus = (participant) => {
   if (!participant) return 'not_checked';
@@ -84,8 +85,12 @@ const mergeCheckInFields = (participant, updatedParticipant) => {
   ), participant);
 };
 
+const checkInPagePath = (competitionId, item) => item?.isCombinedRun
+  ? `/competitions/${competitionId}/check-in/combined/${item._id}`
+  : `/competitions/${competitionId}/check-in/${item._id}`;
+
 const CompetitionCheckInEntryPage = () => {
-  const { id, scheduleId } = useParams();
+  const { id, scheduleId, runId } = useParams();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState('');
@@ -99,16 +104,34 @@ const CompetitionCheckInEntryPage = () => {
   const fetchSchedule = async () => {
     try {
       setLoading(true);
-      const res = await scheduleService.getSchedule(id, scheduleId);
-      setSchedule(res.data);
+      const combinedRunsResponse = await scheduleService.listTrampolineCombinedRuns(id);
+      const combinedRuns = combinedRunsResponse.data || [];
+      let currentSchedule;
+      if (runId) {
+        const run = combinedRuns.find((item) => String(item._id) === String(runId));
+        if (!run) throw new Error('合并检录场次不存在或已解除');
+        const sourceSchedules = await Promise.all((run.groups || []).map((group) => scheduleService.getSchedule(id, group.schedule).then((response) => response.data)));
+        currentSchedule = { ...combinedRunAsSchedule(run, sourceSchedules), isCombinedRun: true };
+      } else {
+        const res = await scheduleService.getSchedule(id, scheduleId);
+        currentSchedule = res.data;
+      }
+      setSchedule(currentSchedule);
       setError('');
       setPrevSchedule(null);
       setNextSchedule(null);
-      const currentCourt = res.data?.court;
+      const currentCourt = currentSchedule?.court;
       if (currentCourt) {
         const navigationResponse = await scheduleService.getScheduleNavigation(id, currentCourt);
-        const courtSchedules = sortScoreNavigation(navigationResponse?.data || [], currentCourt);
-        const currentIndex = courtSchedules.findIndex((item) => item._id === scheduleId);
+        const courtSchedules = sortScoreNavigation([
+          ...(navigationResponse?.data || []),
+          ...combinedRuns.map((run) => ({ ...run, isCombinedRun: true }))
+        ], currentCourt);
+        const currentIndex = courtSchedules.findIndex((item) => (
+          runId
+            ? item.isCombinedRun && String(item._id) === String(runId)
+            : !item.isCombinedRun && String(item._id) === String(scheduleId)
+        ));
         if (currentIndex > 0) setPrevSchedule(courtSchedules[currentIndex - 1]);
         if (currentIndex >= 0 && currentIndex < courtSchedules.length - 1) setNextSchedule(courtSchedules[currentIndex + 1]);
       }
@@ -179,7 +202,8 @@ const CompetitionCheckInEntryPage = () => {
       setSavingId(participant._id);
       setError('');
       setSuccess('');
-      const response = await scheduleService.updateParticipantCheckInStatus(id, participant._id, status, scheduleId);
+      const sourceScheduleId = participant.combinedSourceScheduleId || scheduleId;
+      const response = await scheduleService.updateParticipantCheckInStatus(id, participant._id, status, sourceScheduleId);
       const updatedParticipants = Array.isArray(response.data) ? response.data : [response.data];
       const updatesById = new Map(updatedParticipants.filter(Boolean).map(item => [item._id, item]));
 
@@ -299,6 +323,7 @@ const CompetitionCheckInEntryPage = () => {
                     <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
                       {participant.isVirtualTeam ? (participant.teamName || participant.schoolName || participant.name) : participant.name}
                     </Typography>
+                    {participant.combinedAgeGroup && <Typography variant="caption" color="text.secondary">{participant.combinedAgeGroup}</Typography>}
                     {participant.isVirtualTeam && participant.teamMembers?.length > 0 && (
                       <Typography variant="caption" color="text.secondary">
                         成员：{participant.teamMembers.map(member => member.name).join('、')}
@@ -366,12 +391,12 @@ const CompetitionCheckInEntryPage = () => {
 
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mt: 3 }}>
         <Box>
-          {prevSchedule && <Button variant="outlined" color="primary" onClick={() => navigate(`/competitions/${id}/check-in/${prevSchedule._id}`)} sx={{ px: 4, py: 1.5, fontSize: '1.05rem', fontWeight: 'bold', boxShadow: 1 }}>
+          {prevSchedule && <Button variant="outlined" color="primary" onClick={() => navigate(checkInPagePath(id, prevSchedule))} sx={{ px: 4, py: 1.5, fontSize: '1.05rem', fontWeight: 'bold', boxShadow: 1 }}>
             上一个比赛项目：{prevSchedule.name}
           </Button>}
         </Box>
         <Box>
-          {nextSchedule && <Button variant="contained" color="secondary" onClick={() => navigate(`/competitions/${id}/check-in/${nextSchedule._id}`)} sx={{ px: 4, py: 1.5, fontSize: '1.05rem', fontWeight: 'bold', boxShadow: 3 }}>
+          {nextSchedule && <Button variant="contained" color="secondary" onClick={() => navigate(checkInPagePath(id, nextSchedule))} sx={{ px: 4, py: 1.5, fontSize: '1.05rem', fontWeight: 'bold', boxShadow: 3 }}>
             下一个比赛项目：{nextSchedule.name}
           </Button>}
         </Box>
