@@ -57,13 +57,26 @@ const compareScheduleTimeline = (left, right) => (
 );
 const participantName = (participant) => participant?.teamName || participant?.name || participant?.user?.name || participant?.schoolName || '未关联选手';
 const participantUnit = (participant) => participant?.schoolName || participant?.teamName || participant?.user?.schoolName || '—';
-const membersOf = (participant) => Array.isArray(participant?.teamMembers)
-  ? participant.teamMembers.map((member) => member?.name || member?.user?.name || member?.participant?.name || '').filter(Boolean).join('、')
-  : '';
-const routineMemberLines = (participant) => {
-  const names = Array.isArray(participant?.teamMembers)
-    ? participant.teamMembers.map((member) => member?.name || member?.user?.name || member?.participant?.name || '').filter(Boolean)
+const memberNameOf = (member) => typeof member === 'string'
+  ? member
+  : (member?.name || member?.user?.name || member?.participant?.name || '');
+const splitMemberNames = (value) => String(value || '')
+  .split(/[、,，;；\n]+/)
+  .map((name) => name.trim())
+  .filter(Boolean);
+// 集体项目的虚拟队伍会同时保存完整名单（name）与成员引用（teamMembers）。
+// 大屏优先读完整名单：旧数据中 teamMembers 偶尔被拆为单字记录，直接读取会显示成“萧、贺、琳”。
+const memberNamesOf = (participant) => {
+  const savedNames = splitMemberNames(participant?.name);
+  if (savedNames.length > 1) return savedNames;
+  const memberNames = Array.isArray(participant?.teamMembers)
+    ? participant.teamMembers.map(memberNameOf).flatMap(splitMemberNames).filter(Boolean)
     : [];
+  return memberNames.length ? memberNames : savedNames;
+};
+const membersOf = (participant) => memberNamesOf(participant).join('、');
+const routineMemberLines = (participant) => {
+  const names = memberNamesOf(participant);
   if (!names.length) return [participantName(participant)];
   return names.reduce((lines, name, index) => {
     const lineIndex = Math.floor(index / 3);
