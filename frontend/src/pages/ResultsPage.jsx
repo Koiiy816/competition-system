@@ -71,6 +71,8 @@ import { getResultPrintCourts } from '../utils/resultPrintCourts';
 import { getResultProjectStatus, mergeResultScheduleUpdates } from '../utils/resultProjectStatus';
 import { isTrampolineCompetition } from '../utils/competitionType';
 import { trampolineResultGroupName } from '../utils/trampolineResultGrouping';
+import { getTrampolineRoutineAward, isTrampolineRoutineSchedule } from '../utils/trampolineAwards';
+import TrampolineAnnouncementModal from '../components/TrampolineAnnouncementModal';
 
 // 标签面板组件
 function TabPanel(props) {
@@ -425,6 +427,7 @@ const ResultsPage = () => {
   const [selectedLocation, setSelectedLocation] = useState('all');
   const [teamPrintModalOpen, setTeamPrintModalOpen] = useState(false);
   const [printAllModalOpen, setPrintAllModalOpen] = useState(false);
+  const [trampolineAnnouncement, setTrampolineAnnouncement] = useState(null);
 
   // 自动滚动状态
   const [autoScroll, setAutoScroll] = useState(true);
@@ -909,13 +912,17 @@ const ResultsPage = () => {
         }
       const percentAwardMode = isPercentAwardCompetition(selectedCompetition);
       const wushuFloorAwardMode = isWushuFloorAwardCompetition(selectedCompetition);
+      const trampolineCompetition = isTrampolineCompetition(selectedCompetition);
+      const trampolineRoutineMode = trampolineCompetition && isTrampolineRoutineSchedule(scheduleName);
       const top3ThenPercentageMode = isTop3ThenPercentageCompetition(selectedCompetition);
       const fixedTopEightMode = isFixedTopEightCompetition(selectedCompetition);
       if (percentAwardMode) basePoints = selectedCompetition.awardRules?.teamPoints || [8, 7, 6, 5, 4, 3, 2, 1];
       if (fixedTopEightMode) basePoints = selectedCompetition.awardRules?.teamPoints || [13, 11, 10, 9, 8, 7, 6, 5];
 
       const formalCount = getFormalResultCount(scheduleResults);
-      const completedFormalCount = getCompletedFormalResultCount(scheduleResults);
+      let completedFormalCount = getCompletedFormalResultCount(scheduleResults);
+      // 蹦床操未上场的零分记录保留在公告中，但不进入 30/30/40 的录取基数。
+      if (trampolineRoutineMode) completedFormalCount = scheduleResults.filter(result => !result.participant?.isTest && !result.details?.isAbsent && Number(result.finalScore ?? result.score ?? 0) > 0).length;
       const admissionCount = top3ThenPercentageMode
         ? Math.min(Number(selectedCompetition.awardRules?.rankAwardCount ?? 3), completedFormalCount)
         : (fixedTopEightMode ? Math.min(8, completedFormalCount) : (percentAwardMode ? Math.min(8, formalCount) : getAdmissionCount(selectedCompetition, scheduleName, scheduleResults)));
@@ -978,10 +985,13 @@ const ResultsPage = () => {
           const isDivingAwarded = isDivingSchedule && Boolean(divingAwards.get(currentMember));
           const awardLevel = isDivingSchedule ? null : (wushuFloorAwardMode
             ? getWushuFloorAwardLevel(displayRank, completedFormalCount, scheduleName)
+            : (trampolineRoutineMode ? getTrampolineRoutineAward(displayRank, completedFormalCount)
             : (top3ThenPercentageMode
             ? getTop3ThenPercentageAwardLevel(displayRank, completedFormalCount, selectedCompetition)
-            : (fixedTopEightMode ? getFixedTopEightAwardLevel(displayRank, completedFormalCount) : (percentAwardMode ? getPercentAwardLevel(displayRank, formalCount, selectedCompetition) : null))));
-          const isWithinAdmissionRange = isDivingSchedule ? isDivingAwarded : ((percentAwardMode || fixedTopEightMode || wushuFloorAwardMode) ? Boolean(awardLevel) : displayRank <= admissionCount);
+            : (fixedTopEightMode ? getFixedTopEightAwardLevel(displayRank, completedFormalCount) : (percentAwardMode ? getPercentAwardLevel(displayRank, formalCount, selectedCompetition) : null)))));
+          const isWithinAdmissionRange = isDivingSchedule ? isDivingAwarded : (trampolineCompetition && !trampolineRoutineMode
+            ? currentScore > 0 && displayRank <= 8
+            : ((percentAwardMode || fixedTopEightMode || wushuFloorAwardMode || trampolineRoutineMode) ? Boolean(awardLevel) : displayRank <= admissionCount));
           const top3TeamPoints = top3ThenPercentageMode
             ? getTop3ThenPercentageTeamPoints(displayRank, awardLevel, selectedCompetition)
             : null;
@@ -1024,7 +1034,7 @@ const ResultsPage = () => {
               shouldCountForTeam = countsForTeamScoring(scheduleName, scheduleResults)
                 && eligibleTeamParticipantKeys.has(getParticipantScoreKey(result.participant))
                 && averagePoints > 0;
-            } else if (percentAwardMode || fixedTopEightMode) {
+          } else if (percentAwardMode || fixedTopEightMode) {
               shouldCountForTeam = countsForTeamScoring(scheduleName, scheduleResults) && averagePoints > 0;
             } else if (wushuFloorAwardMode) {
               // 正雷杯只发布项目奖项，不沿用跳水的团体积分。
@@ -1116,7 +1126,9 @@ const ResultsPage = () => {
   // 当前比赛各代表队/学校取得的奖项；正雷杯按其个人/集体奖项规则统计。
   // 双人栏按获奖组合数统计，方便按实际发放规则自行换算实体奖牌数量。
   const teamMedalSummary = useMemo(() => {
-    const wushuFloorAwards = isWushuFloorAwardCompetition(competitions.find(c => c._id === filters.competitionId));
+    const currentCompetition = competitions.find(c => c._id === filters.competitionId);
+    const wushuFloorAwards = isWushuFloorAwardCompetition(currentCompetition);
+    const trampolineAwards = isTrampolineCompetition(currentCompetition);
     const summary = new Map();
     Object.values(processedData.groupedResults).forEach((scheduleResults) => {
       scheduleResults.forEach((result) => {
@@ -1135,10 +1147,24 @@ const ResultsPage = () => {
             pairSilver: 0,
             pairBronze: 0,
             collectiveFirst: 0,
-            collectiveSecond: 0
+            collectiveSecond: 0,
+            trampolineTopEight: 0,
+            trampolineSpecial: 0,
+            trampolineFirst: 0,
+            trampolineSecond: 0
           });
         }
         const medals = summary.get(schoolName);
+        if (trampolineAwards) {
+          if (isTrampolineRoutineSchedule(result.schedule?.name)) {
+            if (result.awardLevel === '特等奖') medals.trampolineSpecial += 1;
+            if (result.awardLevel === '一等奖') medals.trampolineFirst += 1;
+            if (result.awardLevel === '二等奖') medals.trampolineSecond += 1;
+          } else if (rank <= 8) {
+            medals.trampolineTopEight += 1;
+          }
+          return;
+        }
         if (wushuFloorAwards) {
           const level = result.awardLevel;
           if (level === '金奖') medals.individualGold += 1;
@@ -1164,7 +1190,8 @@ const ResultsPage = () => {
       });
     });
     return [...summary.values()].sort((left, right) => (
-      right.individualGold - left.individualGold
+      (trampolineAwards ? (right.trampolineTopEight - left.trampolineTopEight || right.trampolineSpecial - left.trampolineSpecial || right.trampolineFirst - left.trampolineFirst || right.trampolineSecond - left.trampolineSecond) : 0)
+      || right.individualGold - left.individualGold
       || right.individualSilver - left.individualSilver
       || right.individualBronze - left.individualBronze
       || right.pairGold - left.pairGold
@@ -1253,6 +1280,7 @@ const ResultsPage = () => {
       ? new Map(rankStrengthEntries(validResults).map(({ entry, rank }) => [entry, rank]))
       : new Map();
     const selectedCompetition = competitions.find(c => c._id === filters.competitionId);
+    const trampolineRoutine = isTrampolineCompetition(selectedCompetition) && isTrampolineRoutineSchedule(scheduleName);
     const fixedTopEightModeForExport = isFixedTopEightCompetition(selectedCompetition);
     const showPrizeLevelsForExport = usesPrizeLevelAwards(selectedCompetition);
     const ruleSummary = getScheduleRuleSummary(selectedCompetition, scheduleName, validResults);
@@ -1285,7 +1313,12 @@ const ResultsPage = () => {
         displayName = p.teamName;
       }
 
-      const rowData = showPrizeLevelsForExport ? {
+      const rowData = trampolineRoutine ? {
+        '排名': isAbsent ? '' : (r.awardLevel || ''),
+        '姓名': displayName,
+        '代表队/学校': p?.schoolName || p?.teamName || (p?.user && p?.user.schoolName) || '-',
+        '最终得分': isAbsent ? '弃权' : finalScore.toFixed(2)
+      } : (showPrizeLevelsForExport ? {
         '奖项': getExportAwardLevel(r.dynamicRank, isAbsent),
         '姓名': displayName,
         '代表队/学校': p?.schoolName || p?.teamName || (p?.user && p?.user.schoolName) || '-'
@@ -1294,7 +1327,7 @@ const ResultsPage = () => {
         '姓名': displayName,
         '代表队/学校': p?.schoolName || p?.teamName || (p?.user && p?.user.schoolName) || '-',
         '是否录取': r.isAwarded ? '是' : '否'
-      };
+      });
       if (fixedTopEightModeForExport) rowData['奖励'] = r.awardLevel || '-';
 
       // 动态插入子项目成绩列
@@ -1309,7 +1342,7 @@ const ResultsPage = () => {
         });
       }
 
-      rowData['最终得分'] = isAbsent ? '弃权' : (finalScore > 0 ? finalScore.toFixed(2) : '0');
+      if (!trampolineRoutine) rowData['最终得分'] = isAbsent ? '弃权' : (finalScore > 0 ? finalScore.toFixed(2) : '0');
       if (isStrengthSchedule) {
         rowData['名次'] = isAbsent ? '-' : chineseRank(strengthRanks.get(r));
       }
@@ -1369,6 +1402,10 @@ const ResultsPage = () => {
     setPrintParticipantsData(vParticipants);
     setPrintResultsData(vResults);
     setPrintModalOpen(true);
+  };
+
+  const openTrampolineAnnouncement = (scheduleName, scheduleResults, type) => {
+    setTrampolineAnnouncement({ scheduleName, results: scheduleResults, type });
   };
 
   // 渲染成绩列表
@@ -1440,6 +1477,7 @@ const ResultsPage = () => {
         )}
 
         {Object.keys(filteredGroupedResults).map(scheduleName => {
+          const announcementResults = processedData.groupedResults[scheduleName] || filteredGroupedResults[scheduleName];
           const court = getCourtForSchedule(scheduleName);
           const ruleSummary = getScheduleRuleSummary(
             competitions.find(c => c._id === filters.competitionId),
@@ -1472,7 +1510,10 @@ const ResultsPage = () => {
                 )}
               </Box>
               <Box>
-                {filteredGroupedResults[scheduleName].some((result) => isDivingResult(result) || isStrengthResult(result)) ? <>
+                {isTrampolineCompetition(competitions.find(c => c._id === filters.competitionId)) ? <>
+                  <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => openTrampolineAnnouncement(scheduleName, announcementResults, 'detail')} sx={{ mr: 1 }}>明细成绩公告</Button>
+                  <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => openTrampolineAnnouncement(scheduleName, announcementResults, 'rank')} sx={{ mr: 1 }}>成绩公告</Button>
+                </> : (filteredGroupedResults[scheduleName].some((result) => isDivingResult(result) || isStrengthResult(result)) ? <>
                   <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => handlePrint(scheduleName, filteredGroupedResults[scheduleName], 'detail')} sx={{ mr: 1 }}>
                     明细成绩公告
                   </Button>
@@ -1487,12 +1528,12 @@ const ResultsPage = () => {
                   sx={{ mr: 1 }}
                 >
                   打印成绩
-                </Button>}
+                </Button>)}
                 <Button 
                   variant="outlined" 
                   size="small" 
                   startIcon={<DownloadIcon />} 
-                  onClick={() => handleExportExcel(scheduleName, filteredGroupedResults[scheduleName])}
+                  onClick={() => handleExportExcel(scheduleName, announcementResults)}
                 >
                   导出Excel
                 </Button>
@@ -1665,6 +1706,7 @@ const ResultsPage = () => {
           Object.keys(filteredGroupedResults).map(scheduleName => {
             // 在单项成绩公告中过滤掉测试人员
             const scheduleResults = filteredGroupedResults[scheduleName].filter(r => !r.participant?.isTest);
+            const announcementResults = (processedData.groupedResults[scheduleName] || scheduleResults).filter(r => !r.participant?.isTest);
             const court = getCourtForSchedule(scheduleName);
             const ruleSummary = getScheduleRuleSummary(selectedCompetition, scheduleName, scheduleResults);
 
@@ -1697,7 +1739,10 @@ const ResultsPage = () => {
                     )}
                   </Box>
                   <Box>
-                    {scheduleResults.some((result) => isDivingResult(result) || isStrengthResult(result)) ? <>
+                    {isTrampolineCompetition(selectedCompetition) ? <>
+                      <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => openTrampolineAnnouncement(scheduleName, announcementResults, 'detail')} sx={{ mr: 1 }}>明细成绩公告</Button>
+                      <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => openTrampolineAnnouncement(scheduleName, announcementResults, 'rank')} sx={{ mr: 1 }}>成绩公告</Button>
+                    </> : (scheduleResults.some((result) => isDivingResult(result) || isStrengthResult(result)) ? <>
                       <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => handlePrint(scheduleName, scheduleResults, 'detail')} sx={{ mr: 1 }}>
                         明细成绩公告
                       </Button>
@@ -1712,12 +1757,12 @@ const ResultsPage = () => {
                       sx={{ mr: 1 }}
                     >
                       打印成绩
-                    </Button>}
+                    </Button>)}
                     <Button 
                       variant="outlined" 
                       size="small" 
                       startIcon={<DownloadIcon />} 
-                      onClick={() => handleExportExcel(scheduleName, scheduleResults)}
+                      onClick={() => handleExportExcel(scheduleName, announcementResults)}
                     >
                       导出Excel
                     </Button>
@@ -2159,15 +2204,20 @@ const ResultsPage = () => {
               {filters.competitionId && (
                 <Paper sx={{ mb: 3, overflow: 'hidden' }}>
                   <Box sx={{ px: 2, py: 1.5, bgcolor: 'primary.main', color: 'primary.contrastText' }}>
-                    <Typography variant="h6">{isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? '代表队奖项统计' : '代表队/学校金银铜统计'}</Typography>
-                    <Typography variant="body2">{isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? '个人项目按金、银、铜奖统计；集体项目按一等奖、二等奖统计。奖项名额按正雷杯规则四舍五入，最后一档覆盖其余全部完赛对象。' : '按各单项名次第一、第二、第三统计；双人/混双按获奖组合数列示，可自行换算实体奖牌数量。'}</Typography>
+                    <Typography variant="h6">{isTrampolineCompetition(selectedCompetitionForDisplay) ? '代表队/学校获奖统计' : (isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? '代表队奖项统计' : '代表队/学校金银铜统计')}</Typography>
+                    <Typography variant="body2">{isTrampolineCompetition(selectedCompetitionForDisplay) ? '个人项目按前八名统计；蹦床操按特等奖30%、一等奖30%、二等奖40%统计。同分并列，后续名次顺延。' : (isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? '个人项目按金、银、铜奖统计；集体项目按一等奖、二等奖统计。奖项名额按正雷杯规则四舍五入，最后一档覆盖其余全部完赛对象。' : '按各单项名次第一、第二、第三统计；双人/混双按获奖组合数列示，可自行换算实体奖牌数量。')}</Typography>
                   </Box>
                   <Table size="small" aria-label="代表队学校金银铜统计表">
                     <TableHead>
                       <TableRow>
                         <TableCell>排名</TableCell>
                         <TableCell>代表队/学校</TableCell>
-                        <TableCell align="center">单人金</TableCell>
+                        {isTrampolineCompetition(selectedCompetitionForDisplay) ? <>
+                          <TableCell align="center">个人前八</TableCell>
+                          <TableCell align="center">蹦床操特等奖</TableCell>
+                          <TableCell align="center">蹦床操一等奖</TableCell>
+                          <TableCell align="center">蹦床操二等奖</TableCell>
+                        </> : <><TableCell align="center">单人金</TableCell>
                         <TableCell align="center">单人银</TableCell>
                         <TableCell align="center">单人铜</TableCell>
                         {isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? <>
@@ -2177,7 +2227,7 @@ const ResultsPage = () => {
                           <TableCell align="center">双人/混双金</TableCell>
                           <TableCell align="center">双人/混双银</TableCell>
                           <TableCell align="center">双人/混双铜</TableCell>
-                        </>}
+                        </>}</>}
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -2185,7 +2235,9 @@ const ResultsPage = () => {
                         <TableRow key={team.schoolName}>
                           <TableCell>{index + 1}</TableCell>
                           <TableCell sx={{ fontWeight: 'bold' }}>{team.schoolName}</TableCell>
-                          <TableCell align="center">{team.individualGold}</TableCell>
+                          {isTrampolineCompetition(selectedCompetitionForDisplay) ? <>
+                            <TableCell align="center">{team.trampolineTopEight}</TableCell><TableCell align="center">{team.trampolineSpecial}</TableCell><TableCell align="center">{team.trampolineFirst}</TableCell><TableCell align="center">{team.trampolineSecond}</TableCell>
+                          </> : <><TableCell align="center">{team.individualGold}</TableCell>
                           <TableCell align="center">{team.individualSilver}</TableCell>
                           <TableCell align="center">{team.individualBronze}</TableCell>
                           {isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? <>
@@ -2195,11 +2247,11 @@ const ResultsPage = () => {
                             <TableCell align="center">{team.pairGold}</TableCell>
                             <TableCell align="center">{team.pairSilver}</TableCell>
                             <TableCell align="center">{team.pairBronze}</TableCell>
-                          </>}
+                          </>}</>}
                         </TableRow>
                       ))}
                       {teamMedalSummary.length === 0 && (
-                        <TableRow><TableCell colSpan={isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? 7 : 8} align="center">暂无已获奖成绩</TableCell></TableRow>
+                        <TableRow><TableCell colSpan={isTrampolineCompetition(selectedCompetitionForDisplay) ? 6 : (isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? 7 : 8)} align="center">暂无已获奖成绩</TableCell></TableRow>
                       )}
                     </TableBody>
                   </Table>
@@ -2287,6 +2339,16 @@ const ResultsPage = () => {
           groupedResults={processedData.groupedResults}
           competition={competitions.find(c => c._id === filters.competitionId)}
           teamRankings={processedData.teamRankings}
+        />
+      )}
+      {trampolineAnnouncement && (
+        <TrampolineAnnouncementModal
+          open
+          onClose={() => setTrampolineAnnouncement(null)}
+          competition={competitions.find(c => c._id === filters.competitionId)}
+          scheduleName={trampolineAnnouncement.scheduleName}
+          results={trampolineAnnouncement.results}
+          type={trampolineAnnouncement.type}
         />
       )}
     </Box>
