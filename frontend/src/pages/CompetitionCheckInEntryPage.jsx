@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
@@ -8,6 +8,7 @@ import {
   CircularProgress,
   Container,
   Paper,
+  Snackbar,
   Table,
   TableBody,
   TableCell,
@@ -87,11 +88,35 @@ const CompetitionCheckInEntryPage = () => {
   const { id, scheduleId } = useParams();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
-  const [savingId, setSavingId] = useState('');
+  const [savingIds, setSavingIds] = useState([]);
+  const pendingRequests = useRef(new Set());
+  const listRef = useRef(null);
+  const viewportRef = useRef(null);
   const [schedule, setSchedule] = useState(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
+
+  // 在每次局部更新前记录当时的位置，避免列表布局变化使视口跳动。
+  // 在响应返回时重新捕获，保留等待期间用户自己滚动到的新位置。
+  const preserveViewport = () => {
+    const positions = [];
+    let element = listRef.current;
+    while (element) {
+      positions.push({ element, top: element.scrollTop, left: element.scrollLeft });
+      element = element.parentElement;
+    }
+    viewportRef.current = positions;
+  };
+
+  useLayoutEffect(() => {
+    const positions = viewportRef.current;
+    viewportRef.current = null;
+    positions?.forEach(({ element, top, left }) => {
+      if (element.scrollTop !== top) element.scrollTop = top;
+      if (element.scrollLeft !== left) element.scrollLeft = left;
+    });
+  });
 
   const fetchSchedule = async () => {
     try {
@@ -156,6 +181,8 @@ const CompetitionCheckInEntryPage = () => {
   }, [schedule]);
 
   const handleUpdateStatus = async (participant, status) => {
+    if (pendingRequests.current.has(participant._id)) return;
+    pendingRequests.current.add(participant._id);
     const messageMap = {
       not_checked: '已恢复为未检录',
       checked: '已标记为已检录',
@@ -163,10 +190,12 @@ const CompetitionCheckInEntryPage = () => {
     };
 
     try {
-      setSavingId(participant._id);
+      preserveViewport();
+      setSavingIds(current => [...current, participant._id]);
       setError('');
       setSuccess('');
       const response = await scheduleService.updateParticipantCheckInStatus(id, participant._id, status, scheduleId);
+      preserveViewport();
       const updatedParticipants = Array.isArray(response.data) ? response.data : [response.data];
       const updatesById = new Map(updatedParticipants.filter(Boolean).map(item => [item._id, item]));
 
@@ -194,9 +223,11 @@ const CompetitionCheckInEntryPage = () => {
       });
       setSuccess(messageMap[status] || '检录状态已更新');
     } catch (err) {
+      preserveViewport();
       setError(err.message || '更新检录状态失败');
     } finally {
-      setSavingId('');
+      pendingRequests.current.delete(participant._id);
+      setSavingIds(current => current.filter(item => item !== participant._id));
     }
   };
 
@@ -238,8 +269,12 @@ const CompetitionCheckInEntryPage = () => {
         )}
       </Box>
 
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-      {success && <Alert severity="success" sx={{ mb: 2 }}>{success}</Alert>}
+      <Snackbar open={Boolean(error || success)} autoHideDuration={4000}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        onClose={(_, reason) => { if (reason !== 'clickaway') { setError(''); setSuccess(''); } }}>
+        <Alert severity={error ? 'error' : 'success'} variant="filled"
+          onClose={() => { setError(''); setSuccess(''); }}>{error || success}</Alert>
+      </Snackbar>
 
       <Paper sx={{ p: 2, mb: 2 }}>
         <TextField
@@ -250,7 +285,7 @@ const CompetitionCheckInEntryPage = () => {
         />
       </Paper>
 
-      <TableContainer component={Paper} variant="outlined">
+      <TableContainer ref={listRef} component={Paper} variant="outlined">
         <Table>
           <TableHead>
             <TableRow sx={{ bgcolor: '#f5f5f5' }}>
@@ -311,7 +346,7 @@ const CompetitionCheckInEntryPage = () => {
                         size="small"
                         variant={status === 'not_checked' ? 'contained' : 'outlined'}
                         color="warning"
-                        disabled={savingId === participant._id || status === 'not_checked'}
+                        disabled={savingIds.includes(participant._id) || status === 'not_checked'}
                         onClick={() => handleUpdateStatus(participant, 'not_checked')}
                       >
                         未检录
@@ -320,7 +355,7 @@ const CompetitionCheckInEntryPage = () => {
                         size="small"
                         variant={status === 'checked' ? 'contained' : 'outlined'}
                         color="success"
-                        disabled={savingId === participant._id || status === 'checked'}
+                        disabled={savingIds.includes(participant._id) || status === 'checked'}
                         onClick={() => handleUpdateStatus(participant, 'checked')}
                       >
                         已检录
@@ -329,7 +364,7 @@ const CompetitionCheckInEntryPage = () => {
                         size="small"
                         variant={status === 'absent' ? 'contained' : 'outlined'}
                         color="error"
-                        disabled={savingId === participant._id || status === 'absent'}
+                        disabled={savingIds.includes(participant._id) || status === 'absent'}
                         onClick={() => handleUpdateStatus(participant, 'absent')}
                       >
                         缺席

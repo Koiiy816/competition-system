@@ -28,7 +28,8 @@ test('automatic identity matching reuses exact document/name/gender across reque
     const other = await post(data, 'other');
     assert.equal(other.status, 201);
     assert.equal(other.body.data.athleteNumber, number);
-    for (const changed of [{ gender: 'female' }, { schoolName: '其他单位' }]) {
+    assert.equal((await post({ ...data, gender: 'female' })).status, 400);
+    for (const changed of [{ schoolName: '其他单位' }]) {
       assert.equal((await post({ ...data, ...changed })).body.data.athleteNumber, number);
     }
     const concurrent = await Promise.all(Array.from({ length: 6 }, (_, i) => post({ ...data,

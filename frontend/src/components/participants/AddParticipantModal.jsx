@@ -35,16 +35,14 @@ import { getTrampolineParticipantCoaches, getFilledTrampolineCoaches, validateTr
 const isDivingEntry = (competition) => isDivingCompetition(competition);
 const isLandDivingEntry = (participant = {}) => /陆上|陸上/.test([participant.event, participant.category].filter(Boolean).join(' '));
 const isStrengthEntry = (participant = {}) => /素质力量/.test([participant.event, participant.category].filter(Boolean).join(' '));
-const supportsAthleteIdentityBinding = (competition) => ['wushu', 'trampoline', 'diving'].includes(getSportType(competition));
+const supportsAthleteIdentityBinding = (competition) => Boolean(competition);
 
 const AddParticipantModal = ({ open, onClose, competitionId, onSuccess, editData }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const canManageTestStatus = user?.roles?.includes('admin') || user?.roles?.includes('chief_referee');
   const [competition, setCompetition] = useState(null);
-  // 武术保留新增和编辑时的编号关联；蹦床、跳水按当前需求仅在管理员编辑已有报名时提供关联。
-  const canManageAthleteIdentity = Boolean(canManageTestStatus && supportsAthleteIdentityBinding(competition)
-    && (editData || getSportType(competition) === 'wushu'));
+  const canManageAthleteIdentity = Boolean(canManageTestStatus && supportsAthleteIdentityBinding(competition));
   const groupTeamRequired = !isTrampolineCompetition(competition) && !(editData && user?.roles?.includes('admin'));
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);

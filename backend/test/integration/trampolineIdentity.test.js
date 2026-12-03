@@ -76,7 +76,12 @@ test('真实HTTP与MongoDB：跨账号、跨批次、并发、导入与编辑防
     const editPath = `${path}/${created.body.data._id}`;
     assert.equal((await f.request(editPath, { role: 'admin', method: 'PUT', body: { birthDate: '2018-01-01' } })).status, 400);
     const otherId = identityNumber('2018-01-01');
-    assert.equal((await f.request(editPath, { role: 'admin', method: 'PUT', body: { idCard: otherId, birthDate: '2018-01-01' } })).status, 200);
+    // A document correction must explicitly relink identity, never silently change the owner of an existing number.
+    assert.equal((await f.request(editPath, { role: 'admin', method: 'PUT', body: { idCard: otherId, birthDate: '2018-01-01' } })).status, 400);
+    const corrected = await f.AthleteIdentity.create({ ...base, competition: competition.id, user: f.users.organization.id,
+      idCard: otherId, birthDate: '2018-01-01', requestKey: 'explicit-document-correction' });
+    assert.equal((await f.request(editPath, { role: 'admin', method: 'PUT', body: { idCard: otherId, birthDate: '2018-01-01',
+      athleteNumber: corrected.number, updatedAt: created.body.data.updatedAt } })).status, 200);
     assert.equal((await post(base)).status, 201); // 修改证件后释放原报名键。
     assert.equal((await f.request(`${path}/${multiple.body.data[0]._id}`, { role: 'admin', method: 'PUT', body: { event: secondEvent } })).status, 409);
     await require('../../models/SystemSetting').create({ key: 'wushu_registration_edit_enabled', value: true });

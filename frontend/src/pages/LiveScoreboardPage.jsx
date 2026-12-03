@@ -1,3 +1,4 @@
+import { canRankResult } from '../utils/checkInStatus';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Box, Button, Chip, CircularProgress, IconButton, Stack, Tooltip, Typography } from '@mui/material';
@@ -89,7 +90,7 @@ export default function LiveScoreboardPage() {
       ]);
       setCompetition(competitionPayload?.data || competitionPayload || null);
       setSchedules(rowsOf(schedulesPayload));
-      setResults(rowsOf(resultsPayload));
+      setResults(rowsOf(resultsPayload).filter(canRankResult));
       setError('');
     } catch (loadError) {
       setError(loadError?.response?.data?.message || loadError?.message || '暂时无法读取即时成绩');

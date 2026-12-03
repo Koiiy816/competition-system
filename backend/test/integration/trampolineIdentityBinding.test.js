@@ -42,7 +42,7 @@ test('蹦床证件绑定：加入名单即绑定，跨账号赛事、并发、�
     assert.equal(cross.status, 201);
     const snapshot = await Identity.findById(binding._id).lean();
     const edited = await f.request(`${path(first)}/${created.body.data._id}`, { role: 'admin', method: 'PUT', body: { name: '改名冒用' } });
-    assert.equal(edited.status, 409);
+    assert.equal(edited.status, 400);
     const imported = await f.request(`${path(second)}/import`, { role: 'admin', method: 'POST', body: { participants: [{ ...base, name: '导入冒用' }] } });
     assert.equal(imported.status, 201);
     assert.equal(imported.body.data.imported, 0);

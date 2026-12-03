@@ -1,3 +1,4 @@
+const { canRankResult } = require('./checkInStatus');
 const Schedule = require('../models/Schedule');
 const Result = require('../models/Result');
 
@@ -42,11 +43,12 @@ async function attachCollectiveRanks(results) {
     .select('_id rankingGroupId').lean();
   const groupBySchedule = new Map(schedules.map(row => [String(row._id), String(row.rankingGroupId)]));
   const allResults = await Result.find({ schedule: { $in: schedules.map(row => row._id) }, status: 'verified' })
-    .select('_id schedule participant score details').populate('participant', 'isTest').lean();
+    .select('_id schedule participant score details').populate({ path: 'participant', select: 'isTest isCheckedIn checkInStatus isVirtualTeam teamMembers',
+      populate: { path: 'teamMembers', select: 'isCheckedIn checkInStatus' } }).lean();
   const ranks = new Map();
   for (const group of groups) {
     const eligible = allResults.filter(row => groupBySchedule.get(String(row.schedule)) === group
-      && row.participant && !row.participant.isTest && !row.details?.isAbsent
+      && row.participant && !row.participant.isTest && canRankResult(row)
       && row.score !== null && row.score !== '' && Number.isFinite(Number(row.score)))
       .sort((a, b) => Number(b.score) - Number(a.score));
     let rank = 0;

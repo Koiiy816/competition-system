@@ -38,7 +38,7 @@ const UserSchema = new mongoose.Schema({
   },
   trampolineJudgePosition: {
     type: String,
-    enum: ['E1', 'E2', 'E3', 'E4', 'A1', 'A2', 'D', 'T', 'H', ''],
+    enum: ['E1', 'E2', 'E3', 'E4', 'A1', 'A2', 'A3', 'D', 'T', 'H', ''],
     default: undefined
   },
   profile: {

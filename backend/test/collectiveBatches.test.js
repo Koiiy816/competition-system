@@ -32,9 +32,9 @@ test('从两个场地的完整成绩计算排名，分页不能截断，同分�
   const group = oid();
   const unrelated = oid();
   const schedules = [{ _id: oid(), rankingGroupId: group }, { _id: oid(), rankingGroupId: group }, { _id: oid(), rankingGroupId: unrelated }];
-  const scores = [8.5, 9, 8, 9, 0, 10];
+  const scores = [8.5, 9, 8, 9, 0, 10, 99, 98];
   const all = scores.map((score, index) => ({ _id: oid(), schedule: schedules[index < 3 ? 0 : 1]._id,
-    participant: { isTest: index === 5 }, score, details: { isAbsent: index === 4 }, status: 'verified' }));
+    participant: { isTest: index === 5, checkInStatus: index >= 6 ? 'not_checked' : 'checked' }, score, details: { isAbsent: index === 4 }, status: 'verified' }));
   t.mock.method(Schedule, 'find', filter => {
     assert.deepEqual(filter.competition.$in, competitions.map(String));
     assert.deepEqual(filter.rankingGroupId.$in, [String(group)]);
@@ -50,7 +50,7 @@ test('从两个场地的完整成绩计算排名，分页不能截断，同分�
   assert.equal(page[0].rank, 3);
   const rows = all.map(row => ({ ...row, competition: { _id: competitions[0] }, schedule: schedules.find(schedule => String(schedule._id) === String(row.schedule)) }));
   await attachCollectiveRanks(rows);
-  assert.deepEqual(rows.map(row => row.rank), [3, 1, 4, 1, null, null]);
+  assert.deepEqual(rows.map(row => row.rank), [3, 1, 4, 1, null, null, null, null]);
   const pending = { _id: oid(), competition: competitions[0], schedule: schedules[0], status: 'pending', rank: 1 };
   await attachCollectiveRanks([pending]);
   assert.equal(pending.rank, null);
