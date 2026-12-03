@@ -239,6 +239,14 @@ function App() {
             <Route index element={<CompetitionCheckInEntryPage />} />
           </Route>
 
+          <Route path="/competitions/:id/check-in/combined/:runId" element={
+            <ProtectedRoute allowedRoles={['admin', 'chief_referee', 'checkin_clerk']}>
+              <MainLayout />
+            </ProtectedRoute>
+          }>
+            <Route index element={<CompetitionCheckInEntryPage />} />
+          </Route>
+
           <Route path="/competitions/:id/awards" element={
             <ProtectedRoute allowedRoles={['admin', 'chief_referee']}>
               <MainLayout />
