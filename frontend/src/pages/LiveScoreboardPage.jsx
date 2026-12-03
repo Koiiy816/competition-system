@@ -7,6 +7,8 @@ import scheduleService from '../services/scheduleService';
 import competitionService from '../services/competitionService';
 import { compareDivingEntries } from '../utils/divingAwards';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition, usesPrizeLevelAwards } from '../utils/awardRules';
+import { isTrampolineCompetition } from '../utils/competitionType';
+import { getTrampolineRoutineAward, isTrampolineRoutineSchedule } from '../utils/trampolineAwards';
 
 const REFRESH_INTERVAL = 2000;
 const DISPLAYED_RANKS = 6;
@@ -58,6 +60,17 @@ const participantUnit = (participant) => participant?.schoolName || participant?
 const membersOf = (participant) => Array.isArray(participant?.teamMembers)
   ? participant.teamMembers.map((member) => member?.name || member?.user?.name || member?.participant?.name || '').filter(Boolean).join('、')
   : '';
+const routineMemberLines = (participant) => {
+  const names = Array.isArray(participant?.teamMembers)
+    ? participant.teamMembers.map((member) => member?.name || member?.user?.name || member?.participant?.name || '').filter(Boolean)
+    : [];
+  if (!names.length) return [participantName(participant)];
+  return names.reduce((lines, name, index) => {
+    const lineIndex = Math.floor(index / 3);
+    lines[lineIndex] = [...(lines[lineIndex] || []), name].join('、');
+    return lines;
+  }, []);
+};
 const courtOrder = (court) => {
   const value = String(court || '未设置场地');
   const match = value.match(/([一二三四五六七八九十\d]+)\s*号?场地/);
@@ -112,6 +125,7 @@ export default function LiveScoreboardPage() {
   }, []);
 
   const panels = useMemo(() => {
+    const trampolineCompetition = isTrampolineCompetition(competition);
     const resultMap = new Map();
     results.forEach((result) => {
       const key = idOf(result.schedule);
@@ -148,13 +162,17 @@ export default function LiveScoreboardPage() {
         firstSchedule: [...group.schedules].sort(compareScheduleTimeline)[0],
         completed: group.schedules.every((schedule) => schedule.status === 'completed'),
         hasOngoing: group.schedules.some((schedule) => schedule.status === 'ongoing'),
+        hasVerifiedResults: group.schedules.some((schedule) => rowsFor(schedule).some((result) => result.status === 'verified' && !result.participant?.isTest && !result.details?.isAbsent)),
         publicActivity: Math.max(0, ...group.schedules.map(publicActivity)),
         activity: Math.max(0, ...group.schedules.map(activity))
       }));
       // 严格沿赛程表推进：前一个大项目的男女均结束后，才能进入下一个大项目。
       // 不能只按 order 排序，因为下午项目会从第 1 项重新编号。
       const pendingGroups = groups.filter((group) => !group.completed).sort((a, b) => compareScheduleTimeline(a.firstSchedule, b.firstSchedule));
-      const currentGroup = pendingGroups[0] || [...groups].sort((a, b) => compareScheduleTimeline(b.firstSchedule, a.firstSchedule))[0];
+      // 大屏优先展示正在打分或已有已确认成绩的项目，避免未开始项目抢占画面。
+      const liveGroups = groups.filter((group) => group.hasOngoing).sort((a, b) => b.activity - a.activity || compareScheduleTimeline(a.firstSchedule, b.firstSchedule));
+      const resultGroups = groups.filter((group) => group.hasVerifiedResults || group.publicActivity > 0).sort((a, b) => b.activity - a.activity || compareScheduleTimeline(a.firstSchedule, b.firstSchedule));
+      const currentGroup = liveGroups[0] || resultGroups[0] || pendingGroups[0] || [...groups].sort((a, b) => compareScheduleTimeline(b.firstSchedule, a.firstSchedule))[0];
       const currentSchedule = currentGroup
         ? [...currentGroup.schedules].sort((a, b) => publicActivity(b) - publicActivity(a) || activity(b) - activity(a) || Number(a.order || 0) - Number(b.order || 0))[0]
         : null;
@@ -195,12 +213,16 @@ export default function LiveScoreboardPage() {
         completedParticipantCount: currentData.rows.filter((result) => !result.details?.isAbsent).length,
         live: Boolean(currentSchedule && currentSchedule.status === 'ongoing'),
         isDiving: currentData.isDiving,
+        isTrampoline: trampolineCompetition,
+        hasDisplayData: Boolean(currentSchedule && (currentGroup?.hasOngoing || currentData.rows.length)),
         publishedRound: currentData.publishedRound
       };
     }).sort((a, b) => courtOrder(a.court) - courtOrder(b.court) || a.court.localeCompare(b.court, 'zh-CN'));
-  }, [results, schedules]);
+  }, [competition, results, schedules]);
 
-  const visiblePanels = selectedCourt === 'all' ? panels : panels.filter((panel) => panel.court === selectedCourt);
+  const visiblePanels = selectedCourt === 'all'
+    ? panels.filter((panel) => panel.hasDisplayData)
+    : panels.filter((panel) => panel.court === selectedCourt);
   const toggleFullScreen = async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -247,9 +269,10 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
   const [activeSubgroupIndex, setActiveSubgroupIndex] = useState(0);
   const activeSubgroup = panel.subgroups?.[activeSubgroupIndex] || panel.subgroups?.[0] || { rows: panel.rows, schedule: panel.schedule, isDiving: panel.isDiving, publishedRound: panel.publishedRound, subgroupName: panel.subgroupName };
   const displayLimit = activeSubgroup.isDiving ? DIVING_DISPLAYED_RANKS : DISPLAYED_RANKS;
-  const usePrizeLevels = showPrizeLevels && !activeSubgroup.isDiving;
+  const routineProject = panel.isTrampoline && isTrampolineRoutineSchedule(activeSubgroup.schedule?.rankingGroupName || activeSubgroup.schedule?.eventName || activeSubgroup.schedule?.name);
+  const usePrizeLevels = (routineProject || showPrizeLevels) && !activeSubgroup.isDiving;
   // 武术等常规项目保留原本“最多前八名”的范围，但每屏只展示六人，剩余名次自动滚动。
-  const displayRows = activeSubgroup.isDiving ? activeSubgroup.rows : (showPrizeLevels ? activeSubgroup.rows : activeSubgroup.rows.slice(0, STANDARD_RANK_LIMIT));
+  const displayRows = activeSubgroup.isDiving ? activeSubgroup.rows : (usePrizeLevels ? activeSubgroup.rows : activeSubgroup.rows.slice(0, STANDARD_RANK_LIMIT));
   const shouldAutoScroll = displayRows.length > displayLimit;
   const shouldRotateSubgroups = Boolean(activeSubgroup.isDiving && (panel.subgroups?.length || 0) > 1);
   const prominentRows = singlePanel && fullScreen;
@@ -310,7 +333,7 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
     </Box>
     {displayRows.length ? <Box sx={{ minHeight: prominentRows ? 'calc(100vh - 285px)' : undefined }}>
       <Box sx={{ display: 'grid', gridTemplateColumns: SCOREBOARD_COLUMNS, columnGap: { xs: 1, md: 3 }, px: 2, py: panel.isDiving ? 1 : 1.5, bgcolor: '#152b45', color: '#9ec5ff', fontWeight: 800, fontSize: { xs: 15, md: panel.isDiving ? 24 : 18 } }}>
-        {usePrizeLevels ? <span>奖项</span> : <span>名次</span>}<span>{activeSubgroup.isDiving ? '姓名／双人组合' : '运动员 / 队伍'}</span><span>单位</span><span style={{ textAlign: 'right' }}>{activeSubgroup.isDiving ? '累计实得分' : '分数'}</span>
+        {usePrizeLevels ? <span>奖项</span> : <span>排名</span>}<span>{routineProject || panel.isTrampoline ? '姓名' : (activeSubgroup.isDiving ? '姓名／双人组合' : '运动员 / 队伍')}</span><span>{routineProject || panel.isTrampoline ? '代表队/学校' : '单位'}</span><span style={{ textAlign: 'right' }}>{routineProject || panel.isTrampoline ? '最终得分' : (activeSubgroup.isDiving ? '累计实得分' : '分数')}</span>
       </Box>
       <Box key={windowStart} sx={{ animation: shouldAutoScroll ? 'live-scoreboard-window-in .42s ease-out' : 'none', '@keyframes live-scoreboard-window-in': { from: { opacity: .55, transform: 'translateY(24px)' }, to: { opacity: 1, transform: 'translateY(0)' } } }}>
       {visibleRows.map((result, index) => {
@@ -321,7 +344,9 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
         const savedRank = Number(result.rank);
         const displayRank = activeSubgroup.isDiving ? absoluteIndex + 1 : (Number.isFinite(savedRank) && savedRank > 0 ? savedRank : absoluteIndex + 1);
         const completedCount = activeSubgroup.rows.filter((row) => !row.details?.isAbsent).length;
-        const awardLevel = isWushuFloorAwardCompetition(competition)
+        const awardLevel = routineProject
+          ? (result.awardLevel || getTrampolineRoutineAward(displayRank, completedCount) || '—')
+          : isWushuFloorAwardCompetition(competition)
           ? (getWushuFloorAwardLevel(displayRank, completedCount, activeSubgroup.schedule?.rankingGroupName || activeSubgroup.schedule?.eventName || activeSubgroup.schedule?.name) || '—')
           : (() => {
             const firstPrizeLimit = Math.max(1, Math.ceil(completedCount * 0.3));
@@ -331,7 +356,11 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
         const awardColor = /金奖|一等奖/.test(awardLevel) ? '#f7c948' : (/银奖|二等奖/.test(awardLevel) ? '#9ec5ff' : '#d7a86e');
         return <Box key={result._id || `${index}-${idOf(participant)}`} sx={{ display: 'grid', gridTemplateColumns: SCOREBOARD_COLUMNS, columnGap: { xs: 1, md: 3 }, alignItems: 'center', px: { xs: 1.25, md: 2 }, py: activeSubgroup.isDiving ? 1.35 : 1.15, minHeight: activeSubgroup.isDiving ? 104 : (prominentRows ? singlePanelRowHeight : 86), borderTop: '1px solid #203b58', bgcolor: absoluteIndex % 2 ? '#0d2035' : '#0a192b' }}>
           <Box sx={{ color: usePrizeLevels ? awardColor : (displayRank <= 3 ? '#f7c948' : '#c7d2df'), fontWeight: 900, fontSize: { xs: 24, md: activeSubgroup.isDiving ? 42 : (prominentRows ? 34 : 29) } }}>{usePrizeLevels ? awardLevel : displayRank}</Box>
-          <Box><Typography sx={{ fontSize: { xs: 19, md: activeSubgroup.isDiving ? 38 : (prominentRows ? 42 : 32) }, fontWeight: 800, color: '#f7d76a' }}>{participantName(participant)}</Typography>{teamMembers && <Typography sx={{ mt: .25, color: '#b8cce3', fontSize: { xs: 13, md: activeSubgroup.isDiving ? 18 : (prominentRows ? 20 : 17) } }}>{teamMembers}</Typography>}</Box>
+          <Box>
+            {routineProject
+              ? routineMemberLines(participant).map((line, lineIndex) => <Typography key={`${line}-${lineIndex}`} sx={{ fontSize: { xs: 15, md: prominentRows ? 24 : 19 }, fontWeight: 800, color: '#f7d76a', lineHeight: 1.45 }}>{line}</Typography>)
+              : <><Typography sx={{ fontSize: { xs: 19, md: activeSubgroup.isDiving ? 38 : (prominentRows ? 42 : 32) }, fontWeight: 800, color: '#f7d76a' }}>{participantName(participant)}</Typography>{teamMembers && <Typography sx={{ mt: .25, color: '#b8cce3', fontSize: { xs: 13, md: activeSubgroup.isDiving ? 18 : (prominentRows ? 20 : 17) } }}>{teamMembers}</Typography>}</>}
+          </Box>
           <Typography sx={{ color: '#d6e4f3', fontSize: { xs: 16, md: activeSubgroup.isDiving ? 27 : (prominentRows ? 26 : 22) }, pr: 1 }}>{participantUnit(participant)}</Typography>
           <Typography sx={{ textAlign: 'right', color: '#ff766d', fontWeight: 900, fontSize: { xs: 24, md: activeSubgroup.isDiving ? 45 : (prominentRows ? 46 : 39) } }}>{showScore(result.displayScore ?? result.score)}</Typography>
         </Box>;
