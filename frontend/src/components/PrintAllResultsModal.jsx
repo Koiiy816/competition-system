@@ -4,14 +4,30 @@ import PrintIcon from '@mui/icons-material/Print';
 import { isDivingResult, rankDivingAwardEntries } from '../utils/divingAwards';
 import { isStrengthResult, rankStrengthEntries } from '../utils/strengthRanking';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition } from '../utils/awardRules';
-import { getSportType, SPORT_TYPES, sportTypeLabel } from '../utils/competitionType';
+import { getSportType, isTrampolineCompetition, SPORT_TYPES, sportTypeLabel } from '../utils/competitionType';
 import { getResultPrintCourts } from '../utils/resultPrintCourts';
 import { BOOKLET_SIGNATURES_KEY, loadBookletSignatures, newSignatureGroup, newSignatureSlot } from '../utils/bookletSignatures';
+import { getTrampolineRoutineAward, isTrampolineRoutineSchedule } from '../utils/trampolineAwards';
 
 const scoreOf = (result) => Number(result?.finalScore ?? result?.score ?? 0) || 0;
 const athlete = (participant) => participant?.isVirtualTeam ? (participant.teamMembers || []).map((item) => item.name).filter(Boolean).join('、') || '未知' : participant?.teamName || participant?.name || participant?.user?.name || '未知';
 const unit = (participant) => participant?.schoolName || participant?.teamName || participant?.user?.schoolName || '-';
 const strengthActionName = (value) => String(value || '').replace(/提膝跳\s*10\s*次/g, '提膝跳').replace(/引体控\s*40\s*秒/g, '引体控');
+const chineseRank = (rank) => {
+  const value = Number(rank);
+  const names = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  return Number.isInteger(value) && value > 0 ? (value < 10 ? '第' + names[value] + '名' : '第' + value + '名') : '';
+};
+const trampolineNameLines = (participant) => {
+  const members = participant?.isVirtualTeam ? (participant.teamMembers || []).map(member => member.name).filter(Boolean) : [];
+  if (!members.length) return athlete(participant);
+  return members.reduce((lines, name, index) => {
+    const lineIndex = Math.floor(index / 3);
+    if (!lines[lineIndex]) lines[lineIndex] = [];
+    lines[lineIndex].push(name);
+    return lines;
+  }, []).map((line, index, lines) => <React.Fragment key={line.join('-') + '-' + index}>{line.join('、')}{index < lines.length - 1 && <br />}</React.Fragment>);
+};
 
 const rankRows = (rows, getValue) => {
   let previousValue = null;
@@ -56,6 +72,7 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
   if (!competition) return null;
 
   const isWushu = getSportType(competition) === SPORT_TYPES.WUSHU;
+  const isTrampoline = isTrampolineCompetition(competition);
   const disciplineLabel = sportTypeLabel(competition);
   const competitionTitle = <Typography className="report-title" sx={{ fontSize: '24px', fontWeight: 'bold', lineHeight: 1.5, textAlign: 'center', fontFamily: '"SimHei", "黑体", sans-serif' }}>{competition.name}</Typography>;
   const schedules = Object.entries(groupedResults || {}).map(([name, results]) => ({ name, schedule: { ...results.find((result) => result.schedule)?.schedule, courts: getResultPrintCourts(results) }, entries: preparedResults(results) })).filter((section) => section.entries.length);
@@ -65,7 +82,13 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
     {scheduleName && <Box className="report-meta" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr)', columnGap: 1, alignItems: 'center', fontSize: '14px', mt: 0.5 }}><span style={{ textAlign: 'left', overflowWrap: 'anywhere' }}>{discipline}</span><span style={{ textAlign: 'center', overflowWrap: 'anywhere' }}>{scheduleName}<Box component="span" className="report-court" sx={{ display: 'block', mt: 0.5 }}>场地：{schedule?.courts?.join('、') || '未设置'}</Box></span><span style={{ textAlign: 'right', overflowWrap: 'anywhere' }}>{competition.location || schedule?.location || ''}</span></Box>}
   </Box>;
   const tableStyle = { borderTop: '1px solid black', borderBottom: '1px solid black' };
-  const teamPage = teamRankings.length ? <Box className="report-page" key="team">
+  const trampolineReportHeader = (scheduleName) => <Box className="report-header" sx={{ textAlign: 'center', mb: 1, fontFamily: '"SimSun", "宋体", serif' }}>
+    {competitionTitle}
+    <Typography className="report-subtitle" sx={{ fontSize: '18px', fontWeight: 'bold', lineHeight: 1.35, fontFamily: '"SimHei", "黑体", sans-serif' }}>成绩公告</Typography>
+    <Typography sx={{ fontSize: '16px', fontWeight: 'bold', mt: 1, fontFamily: '"SimHei", "黑体", sans-serif' }}>{scheduleName}</Typography>
+    <Typography align="right" sx={{ fontSize: '12px', mt: 0.5 }}>{competition.startDate ? String(competition.startDate).slice(0, 10) : ''}</Typography>
+  </Box>;
+  const teamPage = !isTrampoline && teamRankings.length ? <Box className="report-page" key="team">
     {reportHeader('团体总分', '', disciplineLabel, null, !isWushu || !signatureGroups.length)}
     <TableContainer className="report-table" sx={tableStyle}><Table size="small"><TableHead><TableRow>{['名次', '单位', '总分'].map((label) => <TableCell key={label} align="center">{label}</TableCell>)}</TableRow></TableHead><TableBody>
       {teamRankings.map((team, index) => <TableRow key={team.schoolName || index}><TableCell align="center">{index + 1}</TableCell><TableCell align="center">{team.schoolName}</TableCell><TableCell align="center">{Number(team.totalPoints || 0).toFixed(2)}</TableCell></TableRow>)}
@@ -77,6 +100,22 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
     const discipline = entries.some(({ result }) => isStrengthResult(result)) ? `${disciplineLabel}·素质力量` : disciplineLabel;
     const wushuAwards = isWushuFloorAwardCompetition(competition);
     const completedCount = entries.filter((entry) => !entry.absent).length;
+    if (isTrampoline) {
+      const routine = isTrampolineRoutineSchedule(name);
+      const routineCompletedCount = entries.filter(entry => !entry.absent && entry.score > 0).length;
+      const headings = routine ? ['奖项', '姓名', '代表队/学校', '最终得分'] : ['排名', '姓名', '代表队/学校', '最终得分'];
+      return <Box className="report-page" key={name + '-rank'}>
+        {trampolineReportHeader(name)}
+        <TableContainer className="report-table rank-table" sx={{ border: '1px solid black' }}><Table size="small"><TableHead><TableRow>{headings.map(label => <TableCell key={label} align="center">{label}</TableCell>)}</TableRow></TableHead><TableBody>
+          {entries.map((entry, index) => <TableRow key={entry.result._id || index}>
+            <TableCell align="center">{routine ? (entry.absent ? '' : (entry.result.awardLevel || getTrampolineRoutineAward(entry.rank, routineCompletedCount) || '')) : (entry.absent ? '' : chineseRank(entry.rank))}</TableCell>
+            <TableCell align="center" sx={routine ? { lineHeight: 1.7 } : undefined}>{routine ? trampolineNameLines(entry.result.participant) : athlete(entry.result.participant)}</TableCell>
+            <TableCell align="center">{unit(entry.result.participant)}</TableCell>
+            <TableCell align="center">{entry.absent ? '弃权' : entry.score.toFixed(2)}</TableCell>
+          </TableRow>)}
+        </TableBody></Table></TableContainer>
+      </Box>;
+    }
     const headings = wushuAwards ? ['奖项', '姓名', '单位', '成绩', '备注'] : ['名次', '姓名', '单位', '成绩', '分差', '备注'];
     return <Box className="report-page" key={`${name}-rank`}>
       {reportHeader(wushuAwards ? '成绩及奖项公告' : '名次公告', name, discipline, schedule, !isWushu || (!signatureGroups.length && !teamPage && sectionIndex === 0))}
@@ -220,3 +259,4 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
 };
 
 export default PrintAllResultsModal;
+
