@@ -84,6 +84,7 @@ export default function LiveScoreboardPage() {
   const navigate = useNavigate();
   const [competition, setCompetition] = useState(null);
   const [schedules, setSchedules] = useState([]);
+  const [combinedRuns, setCombinedRuns] = useState([]);
   const [results, setResults] = useState([]);
   const [selectedCourt, setSelectedCourt] = useState('all');
   const [loading, setLoading] = useState(true);
@@ -100,8 +101,13 @@ export default function LiveScoreboardPage() {
         scheduleService.getSchedules(competitionId, { limit: 1000 }),
         resultService.getResults(competitionId, { limit: 1000 })
       ]);
-      setCompetition(competitionPayload?.data || competitionPayload || null);
+      const loadedCompetition = competitionPayload?.data || competitionPayload || null;
+      const combinedRunsPayload = isTrampolineCompetition(loadedCompetition)
+        ? await scheduleService.listTrampolineCombinedRuns(competitionId)
+        : [];
+      setCompetition(loadedCompetition);
       setSchedules(rowsOf(schedulesPayload));
+      setCombinedRuns(rowsOf(combinedRunsPayload));
       setResults(rowsOf(resultsPayload));
       setError('');
     } catch (loadError) {
@@ -124,6 +130,41 @@ export default function LiveScoreboardPage() {
     return () => document.removeEventListener('fullscreenchange', onFullScreen);
   }, []);
 
+  // 大网合并场次独立保存场地、日期和时段，原子项目不会被回写。
+  // 大屏按合并场次的 groups 继承这些展示信息，避免子项目被误归到“未设置场地”。
+  const displaySchedules = useMemo(() => {
+    const placementByScheduleId = new Map();
+    combinedRuns.forEach((run) => {
+      (run.groups || []).forEach((group) => {
+        const scheduleId = idOf(group?.schedule);
+        if (!scheduleId) return;
+        placementByScheduleId.set(scheduleId, {
+          court: run.court,
+          scheduleDate: run.scheduleDate,
+          timeSlot: run.timeSlot,
+          exactTime: run.exactTime,
+          order: run.order,
+          combinedRunId: idOf(run),
+          combinedRunName: run.name
+        });
+      });
+    });
+    return schedules.map((schedule) => {
+      const placement = placementByScheduleId.get(idOf(schedule));
+      if (!placement) return schedule;
+      return {
+        ...schedule,
+        court: placement.court || schedule.court,
+        scheduleDate: placement.scheduleDate || schedule.scheduleDate,
+        timeSlot: placement.timeSlot || schedule.timeSlot,
+        exactTime: placement.exactTime || schedule.exactTime,
+        order: Number.isFinite(Number(placement.order)) ? placement.order : schedule.order,
+        combinedRunId: schedule.combinedRunId || placement.combinedRunId,
+        combinedRunName: schedule.combinedRunName || placement.combinedRunName
+      };
+    });
+  }, [combinedRuns, schedules]);
+
   const panels = useMemo(() => {
     const trampolineCompetition = isTrampolineCompetition(competition);
     const resultMap = new Map();
@@ -135,7 +176,7 @@ export default function LiveScoreboardPage() {
       resultMap.set(key, list);
     });
     const byCourt = new Map();
-    schedules.forEach((schedule) => {
+    displaySchedules.forEach((schedule) => {
       const court = schedule.court || '未设置场地';
       const list = byCourt.get(court) || [];
       list.push(schedule);
@@ -214,11 +255,12 @@ export default function LiveScoreboardPage() {
         live: Boolean(currentSchedule && currentSchedule.status === 'ongoing'),
         isDiving: currentData.isDiving,
         isTrampoline: trampolineCompetition,
+        isRoutine: trampolineCompetition && isTrampolineRoutineSchedule(currentSchedule?.rankingGroupName || currentSchedule?.eventName || currentSchedule?.name),
         hasDisplayData: Boolean(currentSchedule && (currentGroup?.hasOngoing || currentData.rows.length)),
         publishedRound: currentData.publishedRound
       };
     }).sort((a, b) => courtOrder(a.court) - courtOrder(b.court) || a.court.localeCompare(b.court, 'zh-CN'));
-  }, [competition, results, schedules]);
+  }, [competition, displaySchedules, results]);
 
   const visiblePanels = selectedCourt === 'all'
     ? panels.filter((panel) => panel.hasDisplayData)
