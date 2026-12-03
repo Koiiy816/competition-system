@@ -455,14 +455,31 @@ const ResultsPage = () => {
     schedules.forEach(s => {
       if (s.court) courts.add(s.court);
     });
+    // 大网合并场次的场地保存在合并场次本身，而不在原年龄组项目上。
+    trampolineRuns.forEach(run => {
+      if (run.court) courts.add(run.court);
+    });
     return Array.from(courts).sort();
-  }, [schedules]);
+  }, [schedules, trampolineRuns]);
 
-  // 获取特定项目所在的场地
-  const getCourtForSchedule = (scheduleName) => {
+  // 获取特定项目所在的所有场地。大网合并场次需要从合并场次继承场地。
+  const getCourtsForSchedule = (scheduleName) => {
     const sourceName = String(scheduleName || '').replace(/ · (男子|女子|性别待核实)$/, '');
-    let sched = schedules.find(s => s.name === sourceName);
-    if (sched && sched.court) return sched.court;
+    const courts = new Set();
+    const sourceSchedules = schedules.filter(s => s.name === sourceName);
+    sourceSchedules.forEach(sched => {
+      if (sched.court) courts.add(sched.court);
+    });
+
+    const sourceScheduleIds = new Set(sourceSchedules.map(sched => String(sched._id)));
+    trampolineRuns.forEach(run => {
+      const includesSourceSchedule = (run.groups || []).some(group =>
+        sourceScheduleIds.has(String(group.schedule?._id || group.schedule))
+      );
+      if (includesSourceSchedule && run.court) courts.add(run.court);
+    });
+
+    if (courts.size > 0) return Array.from(courts);
 
     // 如果是合并项目，尝试找它的子项目所在的场地
     const currentCompetition = competitions.find(c => c._id === filters.competitionId);
@@ -473,14 +490,17 @@ const ResultsPage = () => {
           if (firstSub) {
             const prefix = scheduleName.replace(ev.name, '').trim();
             const subSchedName = prefix ? `${prefix} ${firstSub}` : firstSub;
-            sched = schedules.find(s => s.name === subSchedName || s.name.includes(firstSub));
-            if (sched && sched.court) return sched.court;
+            const sched = schedules.find(s => s.name === subSchedName || s.name.includes(firstSub));
+            if (sched && sched.court) return [sched.court];
           }
         }
       }
     }
-    return null;
+    return [];
   };
+
+  // 保持原有公告标签显示；同一项目如因合并场次出现在多个场地，会完整列出。
+  const getCourtForSchedule = (scheduleName) => getCourtsForSchedule(scheduleName).join('、') || null;
 
   const renderProjectStatus = (scheduleName) => {
     const completed = getResultProjectStatus(scheduleName, schedules, competitions.find(competition => competition._id === filters.competitionId), trampolineRuns) === 'completed';
@@ -1442,8 +1462,8 @@ const ResultsPage = () => {
         return scoreVal > 0;
       });
 
-      const court = getCourtForSchedule(scheduleName);
-      if (filteredResults.length > 0 && (selectedLocation === 'all' || court === selectedLocation)) {
+      const courts = getCourtsForSchedule(scheduleName);
+      if (filteredResults.length > 0 && (selectedLocation === 'all' || courts.includes(selectedLocation))) {
         filteredGroupedResults[scheduleName] = filteredResults;
       }
     });
@@ -1645,8 +1665,8 @@ const ResultsPage = () => {
         return scoreVal > 0;
       });
 
-      const court = getCourtForSchedule(scheduleName);
-      if (filteredResults.length > 0 && (selectedLocation === 'all' || court === selectedLocation)) {
+      const courts = getCourtsForSchedule(scheduleName);
+      if (filteredResults.length > 0 && (selectedLocation === 'all' || courts.includes(selectedLocation))) {
         // 检查该项目是否“正在进行”（还有人的状态是 pending，或者还有人没打完分）
         // 在实际业务中，为了只显示“最新”的一个项目，我们可以找带有最近更新时间的项目，或者直接利用你的“本场结束”状态
         // 这里我们采用最符合“大屏”直觉的逻辑：只显示该场地最新有打分动作的那个唯一项目。
