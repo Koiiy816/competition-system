@@ -221,7 +221,7 @@ const AssignScheduleDialog = memo(({ open, schedule, initialForm, onClose, onSav
 });
 
 // 提取独立的赛程卡片组件，实现列表级别的记忆化隔离，避免不必要的重新渲染
-const ScheduleCard = memo(({ schedule, competition, competitionId, isAdminOrOrganizer, onOpenAssignDialog, onDeleteSchedule, onSplit }) => {
+const ScheduleCard = memo(({ schedule, competition, competitionId, isAdminOrOrganizer, onOpenAssignDialog, onDeleteSchedule, onSplit, combinedRuns = [] }) => {
   const navigate = useNavigate();
   
   const isGroupEvent = (schedule.participants || []).some((participant) => participant.isVirtualTeam || participant.type === 'team') || String(schedule.name || '').includes('集体') || (isTrampolineCompetition(competition) && String(schedule.name || '').includes('蹦床操'));
@@ -231,6 +231,10 @@ const ScheduleCard = memo(({ schedule, competition, competitionId, isAdminOrOrga
   const getTeamMemberNames = (participant) => (participant.teamMembers || [])
     .map((member) => member.name || member.user?.name)
     .filter(Boolean);
+  const inheritedCombinedPlacements = isTrampolineCompetition(competition)
+    ? combinedRuns.filter(run => (run.groups || []).some(group => String(group.schedule?._id || group.schedule) === String(schedule._id)))
+    : [];
+  const hasOwnPlacement = Boolean(schedule.scheduleDate && schedule.timeSlot && schedule.court);
 
   return (
     <Card 
@@ -284,10 +288,19 @@ const ScheduleCard = memo(({ schedule, competition, competitionId, isAdminOrOrga
         <Box sx={{ mb: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           {schedule.combinedRunName && <Chip size="small" color="secondary" label={`${schedule.combinedRunName} · 第${schedule.combinedRunOrder || 1}组`} />}
           {schedule.resultGender && schedule.resultGender !== 'mixed' && <Chip size="small" label={schedule.resultGender === 'male' ? '男子成绩组' : '女子成绩组'} />}
-          {isTrampolineCompetition(competition) && (!schedule.scheduleDate || !schedule.timeSlot || !schedule.court) && <Chip size="small" label="待编排" variant="outlined" />}
+          {isTrampolineCompetition(competition) && !hasOwnPlacement && inheritedCombinedPlacements.length === 0 && <Chip size="small" label="待编排" variant="outlined" />}
           {schedule.scheduleDate && <Chip size="small" label={schedule.scheduleDate} />}
           {schedule.timeSlot && <Chip size="small" label={schedule.timeSlot} color="secondary" />}
           {schedule.court && <Chip size="small" label={schedule.court} color="info" />}
+          {inheritedCombinedPlacements.map(run => (
+            <Chip
+              key={run._id}
+              size="small"
+              color="info"
+              variant="outlined"
+              label={`合并场次：${run.name || '大网合并场次'} · ${[run.scheduleDate, run.timeSlot, run.exactTime, run.court].filter(Boolean).join(' ') || '待编排'}`}
+            />
+          ))}
         </Box>
 
         <Box sx={{ mb: 2 }}>
@@ -1357,6 +1370,7 @@ const CompetitionScheduleManagementPage = () => {
                     onOpenAssignDialog={handleOpenAssignDialog}
                     onDeleteSchedule={handleDeleteSchedule}
                     onSplit={setSplitSchedule}
+                    combinedRuns={independentRuns}
                   />
                 </Grid>
               ))}
