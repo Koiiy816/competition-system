@@ -75,14 +75,10 @@ const memberNamesOf = (participant) => {
   return memberNames.length ? memberNames : savedNames;
 };
 const membersOf = (participant) => memberNamesOf(participant).join('、');
-const routineMemberLines = (participant) => {
+const routineMemberRows = (participant) => {
   const names = memberNamesOf(participant);
-  if (!names.length) return [participantName(participant)];
-  return names.reduce((lines, name, index) => {
-    const lineIndex = Math.floor(index / 3);
-    lines[lineIndex] = [...(lines[lineIndex] || []), name].join('、');
-    return lines;
-  }, []);
+  if (!names.length) return [[participantName(participant)]];
+  return Array.from({ length: Math.ceil(names.length / 3) }, (_, rowIndex) => names.slice(rowIndex * 3, rowIndex * 3 + 3));
 };
 const courtOrder = (court) => {
   const value = String(court || '未设置场地');
@@ -413,7 +409,9 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
           <Box sx={{ color: usePrizeLevels ? awardColor : (displayRank <= 3 ? '#f7c948' : '#c7d2df'), fontWeight: 900, fontSize: { xs: 24, md: activeSubgroup.isDiving ? 42 : (prominentRows ? 34 : 29) } }}>{usePrizeLevels ? awardLevel : displayRank}</Box>
           <Box>
             {routineProject
-              ? routineMemberLines(participant).map((line, lineIndex) => <Typography key={`${line}-${lineIndex}`} sx={{ fontSize: { xs: 15, md: prominentRows ? 24 : 19 }, fontWeight: 800, color: '#f7d76a', lineHeight: 1.45 }}>{line}</Typography>)
+              ? routineMemberRows(participant).map((members, lineIndex) => <Box key={`${members.join('-')}-${lineIndex}`} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', fontSize: { xs: 15, md: prominentRows ? 24 : 19 }, fontWeight: 800, color: '#f7d76a', lineHeight: 1.45 }}>
+                {members.map((name, memberIndex) => <React.Fragment key={`${name}-${memberIndex}`}><Box component="span" sx={{ whiteSpace: 'nowrap', wordBreak: 'keep-all' }}>{name}</Box>{memberIndex < members.length - 1 && <Box component="span" sx={{ mr: .45 }}>、</Box>}</React.Fragment>)}
+              </Box>)
               : <><Typography sx={{ fontSize: { xs: 19, md: activeSubgroup.isDiving ? 38 : (prominentRows ? 42 : 32) }, fontWeight: 800, color: '#f7d76a' }}>{participantName(participant)}</Typography>{teamMembers && <Typography sx={{ mt: .25, color: '#b8cce3', fontSize: { xs: 13, md: activeSubgroup.isDiving ? 18 : (prominentRows ? 20 : 17) } }}>{teamMembers}</Typography>}</>}
           </Box>
           <Typography sx={{ color: '#d6e4f3', fontSize: { xs: 16, md: activeSubgroup.isDiving ? 27 : (prominentRows ? 26 : 22) }, pr: 1 }}>{participantUnit(participant)}</Typography>
