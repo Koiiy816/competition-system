@@ -144,7 +144,7 @@ const CompetitionCheckInEntryPage = () => {
 
   useEffect(() => {
     fetchSchedule();
-  }, [id, scheduleId]);
+  }, [id, scheduleId, runId]);
 
   const rows = useMemo(() => {
     const participants = schedule?.participants || [];
