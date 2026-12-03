@@ -152,7 +152,7 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
   const signatureGroup = ({ id, label, slots }) => <Box key={id} sx={{ gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 3fr)', alignItems: 'center', columnGap: '8mm', breakInside: 'avoid' }}>
     <Box sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>{label}{label && !/[：:]$/.test(label) ? '：' : ''}</Box>
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8mm 12mm' }}>
-      {slots.map((slot, index) => <Box key={slot.id} sx={{ display: 'flex', alignItems: 'center', minHeight: '30px' }}>{slot.image ? <img src={slot.image} alt={`${label || '签名栏目'}签名 ${index + 1}`} style={{ maxWidth: '100%', width: '180px', maxHeight: '70px', objectFit: 'contain' }} /> : <Box sx={{ width: '180px', maxWidth: '100%', height: '30px', borderBottom: '1px solid black' }} />}</Box>)}
+      {slots.map((slot, index) => <Box key={slot.id} sx={{ display: 'flex', alignItems: 'center', minHeight: '30px', gap: 1 }}><span>{slot.name || (!slot.image ? '____________' : '')}</span>{slot.image && <img src={slot.image} alt={`${label || '签名栏目'}签名 ${index + 1}`} style={{ maxWidth: '100%', width: '180px', maxHeight: '70px', objectFit: 'contain' }} />}</Box>)}
     </Box>
   </Box>;
   const signaturePage = signatureGroups.length ? <Box className="report-page chief-signature-page" key="chief-signature-page">
@@ -165,6 +165,7 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
 
   const updateSignatureGroup = (id, update) => setSignatureGroups(current => current.map(group => group.id === id ? update(group) : group));
   const updateSignatureImage = (groupId, slotId, image) => updateSignatureGroup(groupId, group => ({ ...group, slots: group.slots.map(slot => slot.id === slotId ? { ...slot, image } : slot) }));
+  const updateSignatureName = (groupId, slotId, name) => updateSignatureGroup(groupId, group => ({ ...group, slots: group.slots.map(slot => slot.id === slotId ? { ...slot, name } : slot) }));
   const uploadSignature = (groupId, slotId, event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -188,8 +189,9 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
     </Box>
     {group.slots.map((slot, index) => <Box key={slot.id} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
       <Typography variant="body2">签名位 {index + 1}</Typography>
+      <TextField size="small" label="裁判姓名" value={slot.name || ''} inputProps={{ maxLength: 60 }} onChange={event => updateSignatureName(group.id, slot.id, event.target.value)} />
       {slot.image && <img src={slot.image} alt={`${group.label || '签名栏目'}签名 ${index + 1}预览`} style={{ maxWidth: 120, maxHeight: 45 }} />}
-      <Button variant="outlined" component="label" size="small" disabled={pendingUploads > 0}>{slot.image ? '更换签名' : '上传签名'}<input type="file" hidden accept="image/*" disabled={pendingUploads > 0} aria-label={`${group.label || '签名栏目'}签名位 ${index + 1}`} onChange={event => uploadSignature(group.id, slot.id, event)} /></Button>
+      <Button variant="outlined" component="label" size="small" disabled={pendingUploads > 0}>{slot.image ? '更换签名' : '上传签名（可选）'}<input type="file" hidden accept="image/*" disabled={pendingUploads > 0} aria-label={`${group.label || '签名栏目'}签名位 ${index + 1}`} onChange={event => uploadSignature(group.id, slot.id, event)} /></Button>
       {slot.image && <Button size="small" color="error" onClick={() => updateSignatureImage(group.id, slot.id, '')}>清除图片</Button>}
       {group.slots.length > 1 && <Button size="small" color="error" onClick={() => updateSignatureGroup(group.id, current => ({ ...current, slots: current.slots.filter(item => item.id !== slot.id) }))}>删除签名位</Button>}
     </Box>)}
@@ -199,7 +201,7 @@ const PrintAllResultsModal = ({ open, onClose, groupedResults, competition, team
   return <Dialog open={open} onClose={onClose} maxWidth="xl" fullWidth className="all-results-print-dialog" PaperProps={{ sx: { minHeight: '80vh' } }}>
     <DialogTitle className="no-print" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><Typography variant="h6">打印总成绩册</Typography><Button variant="contained" startIcon={<PrintIcon />} disabled={pendingUploads > 0} onClick={() => window.print()}>{pendingUploads > 0 ? '签名读取中…' : '打印'}</Button></DialogTitle>
     <DialogContent dividers sx={{ bgcolor: '#f5f5f5' }}><Box className="no-print" sx={{ mb: 2 }}>
-      <Typography variant="body2" color="text.secondary" gutterBottom>可增删签名栏目、修改名称，并为每个签名位上传图片。格式和签名自动保存在当前浏览器，下次打开时沿用；删除全部栏目后不打印签名页。</Typography>
+      <Typography variant="body2" color="text.secondary" gutterBottom>可增删签名栏目、修改名称并填写裁判姓名；签名图片为可选项。设置自动保存在当前浏览器，下次打开时沿用；删除全部栏目后不打印签名页。</Typography>
       {signatureSaveError && <Alert severity="error" sx={{ mt: 1 }}>{signatureSaveError}</Alert>}
       {signatureUploadError && <Alert severity="error" sx={{ mt: 1 }}>{signatureUploadError}</Alert>}
       {signatureGroups.map(signatureControls)}
