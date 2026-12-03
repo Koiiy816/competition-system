@@ -19,6 +19,7 @@ import {
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import scheduleService from '../services/scheduleService';
+import { sortScoreNavigation } from '../utils/combinedRunSort';
 
 const normalizeCheckInStatus = (participant) => {
   if (!participant) return 'not_checked';
@@ -92,6 +93,8 @@ const CompetitionCheckInEntryPage = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
+  const [prevSchedule, setPrevSchedule] = useState(null);
+  const [nextSchedule, setNextSchedule] = useState(null);
 
   const fetchSchedule = async () => {
     try {
@@ -99,6 +102,16 @@ const CompetitionCheckInEntryPage = () => {
       const res = await scheduleService.getSchedule(id, scheduleId);
       setSchedule(res.data);
       setError('');
+      setPrevSchedule(null);
+      setNextSchedule(null);
+      const currentCourt = res.data?.court;
+      if (currentCourt) {
+        const navigationResponse = await scheduleService.getScheduleNavigation(id, currentCourt);
+        const courtSchedules = sortScoreNavigation(navigationResponse?.data || [], currentCourt);
+        const currentIndex = courtSchedules.findIndex((item) => item._id === scheduleId);
+        if (currentIndex > 0) setPrevSchedule(courtSchedules[currentIndex - 1]);
+        if (currentIndex >= 0 && currentIndex < courtSchedules.length - 1) setNextSchedule(courtSchedules[currentIndex + 1]);
+      }
     } catch (err) {
       setError(err.message || '加载检录场次失败');
     } finally {
@@ -350,6 +363,19 @@ const CompetitionCheckInEntryPage = () => {
           </TableBody>
         </Table>
       </TableContainer>
+
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mt: 3 }}>
+        <Box>
+          {prevSchedule && <Button variant="outlined" color="primary" onClick={() => navigate(`/competitions/${id}/check-in/${prevSchedule._id}`)} sx={{ px: 4, py: 1.5, fontSize: '1.05rem', fontWeight: 'bold', boxShadow: 1 }}>
+            上一个比赛项目：{prevSchedule.name}
+          </Button>}
+        </Box>
+        <Box>
+          {nextSchedule && <Button variant="contained" color="secondary" onClick={() => navigate(`/competitions/${id}/check-in/${nextSchedule._id}`)} sx={{ px: 4, py: 1.5, fontSize: '1.05rem', fontWeight: 'bold', boxShadow: 3 }}>
+            下一个比赛项目：{nextSchedule.name}
+          </Button>}
+        </Box>
+      </Box>
     </Container>
   );
 };
