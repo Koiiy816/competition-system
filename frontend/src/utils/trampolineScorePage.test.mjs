@@ -60,7 +60,7 @@ test('分场打分页保留全项目名次，不会将本场唯一队伍改排�
   assert.ok(html.includes('第2批'));
 });
 
-test('大网整页显示两套共16个评分输入，蹦床操显示五项和裁判长扣分', () => {
+test('大网整页显示两套共16个评分输入，蹦床操显示七项和裁判长扣分', () => {
   const participant = { _id: 'athlete', schoolName: '单位', checkInStatus: 'checked' };
   const html = renderPage('大网U10组 男子 大网U10组蹦床个人', [participant]);
   assert.equal((html.match(/<input\b/g) || []).length, 16);
@@ -68,8 +68,13 @@ test('大网整页显示两套共16个评分输入，蹦床操显示五项和裁
   assert.ok(!html.includes('待补录'));
   assert.ok(html.includes('D分') && html.includes('难度'));
   const routine = renderPage('混合集体 小网小学组 小网小学组蹦床操', [participant]);
-  assert.equal((routine.match(/<input\b/g) || []).length, 6);
-  assert.ok(routine.includes('完成') && routine.includes('艺术') && routine.includes('难度'));
+  assert.equal((routine.match(/<input\b/g) || []).length, 8);
+  assert.ok(routine.includes('E3') && routine.includes('A3') && routine.includes('难度'));
+  assert.ok(routine.includes('（E1完成＋E2完成＋E3完成）÷3＋（A1艺术＋A2艺术＋A3艺术）÷3＋D分难度－裁判长扣分。'));
+  assert.ok(routine.includes('扣分请输入非负数'));
+  const legacy = renderPage('小学组 蹦床操', [participant], {results: {athlete: {score: 35.5, details: {scoringType: 'routine', scores: [8, 9, 7.5, 8.5, 3]}}}});
+  assert.ok(legacy.includes('本场有旧版蹦床操成绩'));
+  assert.equal((legacy.match(/<input\b[^>]*>/g) || []).filter(input => !/\bdisabled=/.test(input)).length, 0);
 });
 
 test('空场次显示缺少名单的原因和重新加载入口，避免只剩表头', () => {

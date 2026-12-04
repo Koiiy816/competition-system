@@ -1,5 +1,10 @@
 const Participant = require('../models/Participant');
+const { acquireLock, releaseLock } = require('../utils/scoringLock');
+const { getEffectiveCheckInStatus } = require('../utils/checkInStatus');
+const { isStrengthSchedule } = require('../utils/strengthScoring');
+const { recalculateStrengthResults } = require('../utils/strengthResults');
 const { resolveAthleteNumber } = require('../utils/athleteIdentity');
+const { summarizeParticipantIdentities } = require('../utils/participantIdentitySummary');
 const { validateTrampolineRegistration, normalizeTrampolineStaff, resolveTrampolineRegistration } = require('../utils/trampolineRegistration');
 const { getScheduleGender } = require('../utils/scheduleNaming');
 const { getTrampolineRegistrationKey, findTrampolineDuplicate, isTrampolineDuplicateError, getTrampolineBirthDateError, findTrampolineIdentityConflict } = require('../utils/trampolineIdentity');
@@ -36,16 +41,6 @@ const serializeRegistrationDocuments = (document) => {
     .filter(type => value[type]?.filename)
     .map(type => ({ ...value[type], _id: `legacy-${type}`, type, legacy: true }));
   return { ...value, attachments: [...legacyAttachments, ...(value.attachments || [])] };
-};
-
-// 本赛事的导入资料存在不同选手共用身份证号码的情况，不能用身份证或照片推断选手身份。
-// 人数统计按报名册中的姓名、单位、性别归并；若三项均缺失则保留为独立记录。
-const participantRosterKey = (participant) => {
-  if (participant.athleteNumber) return `athlete:${participant.athleteNumber}`;
-  const normalize = (value) => String(value || '').trim().replace(/\s+/g, '').toLowerCase();
-  const fields = [normalize(participant.name || participant.teamName), normalize(participant.schoolName || participant.teamName), normalize(participant.gender)];
-  if (fields.some(Boolean)) return `roster:${fields.join('|')}`;
-  return `record:${participant._id}`;
 };
 
 const normalizeRuleValue = (value) => String(typeof value === 'object' ? value?.name : value || '').trim();
@@ -255,8 +250,8 @@ exports.getParticipants = async (req, res, next) => {
     const startIndex = (page - 1) * limit;
     const endIndex = page * limit;
     const total = await Participant.countDocuments(query);
-    const identityRows = await Participant.find(query).select('name teamName schoolName gender athleteNumber').lean();
-    const uniqueParticipantTotal = new Set(identityRows.map(participantRosterKey)).size;
+    const identityRows = await Participant.find(query).select('athleteNumber isVirtualTeam').lean();
+    const { uniqueParticipantTotal, unlinkedRegistrationTotal } = summarizeParticipantIdentities(identityRows);
 
     // 执行查询
     const participants = await Participant.find(query)
@@ -408,6 +403,7 @@ exports.getParticipants = async (req, res, next) => {
         pagination,
         total,
         uniqueParticipantTotal,
+        unlinkedRegistrationTotal,
         data: groups
       });
     }
@@ -418,6 +414,7 @@ exports.getParticipants = async (req, res, next) => {
       pagination,
       total,
       uniqueParticipantTotal,
+      unlinkedRegistrationTotal,
       data: participants
     });
   } catch (error) {
@@ -599,7 +596,10 @@ exports.createTrampolineBatch = async (req, res, next) => {
     if (duplicate) return res.status(409).json({ success: false, message: duplicate });
     await withTrampolineCoachQuota(competition, documents.map(document => document.toObject()), [], async () => {
       try {
-        for (const document of documents) await document.save();
+        for (const document of documents) {
+          document.athleteNumber = await resolveAthleteNumber(document.toObject(), req.user);
+          await document.save();
+        }
       } catch (error) {
         await Participant.deleteMany({ _id: { $in: documents.map(document => document._id) }, user: req.user.id });
         throw error;
@@ -619,6 +619,8 @@ exports.createTrampolineBatch = async (req, res, next) => {
 
 exports.createParticipant = async (req, res, next) => {
   try {
+    // Synthetic teams are created only by schedule generation, never by registration clients.
+    req.body.isVirtualTeam = false;
     // 处理报名表文件上传（可选）
     if (req.file) {
       // 将文件路径保存到请求体中
@@ -719,12 +721,14 @@ exports.createParticipant = async (req, res, next) => {
       });
     }
 
-    if (getCompetitionSportType(competition) === SPORT_TYPES.WUSHU) {
-      // 先验证报名字段，避免资料错误时留下无效的人员档案。
-      await new Participant(req.body).validate();
-      try { req.body.athleteNumber = await resolveAthleteNumber(req.body, req.user, { allowOwnerSelection: true }); }
-      catch (error) { return res.status(error.statusCode || 500).json({ success: false, message: error.message }); }
-    } else { delete req.body.athleteNumber; }
+    await new Participant(req.body).validate();
+    // Preserve existing trampoline document-conflict validation before creating an identity.
+    if (getCompetitionSportType(competition) === SPORT_TYPES.TRAMPOLINE) {
+      const duplicate = await checkTrampolineDuplicates(competition._id, [req.body]);
+      if (duplicate) return res.status(409).json({ success: false, message: duplicate });
+    }
+    try { req.body.athleteNumber = await resolveAthleteNumber(req.body, req.user, { allowOwnerSelection: true }); }
+    catch (error) { return res.status(error.statusCode || 500).json({ success: false, message: error.message }); }
 
     if (!isAdmin) {
       const limitError = await validateWushuEventLimits(competition, req.body);
@@ -1284,6 +1288,9 @@ exports.updateParticipant = async (req, res, next) => {
       }
     }
 
+    // 所有角色的检录变更均走专用接口，以同步清分、排名和实时通知。
+    for (const key of ['checkInStatus', 'isCheckedIn', 'checkedInAt', 'checkedInBy', 'absentAt', 'absentBy']) delete req.body[key];
+
     // 参赛单位不能借由通用更新接口修改审核、检录、测试或双人配对状态。
     if (!isPrivileged) {
       delete req.body.status;
@@ -1412,6 +1419,7 @@ exports.approveParticipant = async (req, res, next) => {
  * @access  Private/Admin/ChiefReferee/CheckinClerk
  */
 exports.updateParticipantCheckInStatus = async (req, res, next) => {
+  const lockedKeys = [];
   try {
     const { competitionId, id } = req.params;
     const { status, scheduleId } = req.body;
@@ -1438,16 +1446,32 @@ exports.updateParticipantCheckInStatus = async (req, res, next) => {
     const targetIds = participant.isVirtualTeam
       ? (participant.teamMembers || []).map(member => member._id || member)
       : [participant._id];
-    const resultParticipantIds = [participant._id];
-    const cleanupResultParticipantIds = participant.isVirtualTeam
-      ? [participant._id, ...targetIds]
-      : targetIds;
-
     if (targetIds.length === 0) {
       return res.status(400).json({
         success: false,
         message: '该集体项目队伍下没有可检录的真实参赛者'
       });
+    }
+
+    const Schedule = require('../models/Schedule');
+    const Result = require('../models/Result');
+    const parentTeams = await Participant.find({ competition: competitionId, isVirtualTeam: true,
+      teamMembers: { $in: targetIds } }).select('_id');
+    const affectedIds = [...new Set([participant._id, ...targetIds, ...parentTeams.map(team => team._id)].map(String))];
+    const schedules = await Schedule.find({ competition: competitionId,
+      ...(scheduleId ? { _id: scheduleId } : {}), participants: { $in: affectedIds } }).select('_id participants name');
+    if (scheduleId && !schedules.length) return res.status(400).json({ success: false, message: '参赛对象不属于当前比赛赛程' });
+    const keys = [...new Set(schedules.flatMap(schedule => [
+      `strength_${schedule._id}`,
+      ...affectedIds.flatMap(pid => [`${schedule._id}_${pid}`, `diving_${schedule._id}_${pid}`])
+    ]))].sort();
+    for (const key of keys) { await acquireLock(key); lockedKeys.push(key); }
+    // 等待在途录分结束后再改变检录状态并清除成绩。
+    const previous = await Participant.findById(id).populate('teamMembers', 'isCheckedIn checkInStatus');
+    const clearScores = status !== 'checked' || getEffectiveCheckInStatus(previous) !== 'checked';
+    if (clearScores && schedules.length) {
+      await Result.deleteMany({ competition: competitionId, schedule: { $in: schedules.map(schedule => schedule._id) },
+        participant: { $in: affectedIds } });
     }
 
     const now = new Date();
@@ -1492,68 +1516,10 @@ exports.updateParticipantCheckInStatus = async (req, res, next) => {
       _id: { $in: targetIds }
     }).populate('checkedInBy', 'name email');
 
-    if (scheduleId) {
-      const Result = require('../models/Result');
-      if (status === 'absent') {
-        await Promise.all(
-          resultParticipantIds.map(async (targetId) => {
-            const existingResult = await Result.findOne({
-              competition: competitionId,
-              schedule: scheduleId,
-              participant: targetId
-            });
-
-            const resultData = {
-              competition: competitionId,
-              schedule: scheduleId,
-              participant: targetId,
-              score: 0,
-              details: {
-                ...(existingResult?.details || {}),
-                isAbsent: true,
-                absentSource: 'check_in'
-              },
-              submittedBy: req.user.id,
-              status: 'pending'
-            };
-
-            if (existingResult) {
-              await Result.findByIdAndUpdate(existingResult._id, resultData, {
-                new: true,
-                runValidators: true
-              });
-            } else {
-              await Result.create(resultData);
-            }
-          })
-        );
-      } else {
-        const absenceResults = await Result.find(
-          {
-            competition: competitionId,
-            schedule: scheduleId,
-            participant: { $in: cleanupResultParticipantIds },
-            'details.absentSource': 'check_in'
-          }
-        );
-        await Promise.all(absenceResults.map((result) => Result.findByIdAndUpdate(
-          result._id,
-          {
-            $set: {
-              status: 'pending',
-              updatedAt: new Date(),
-              details: {
-                ...(result.details || {}),
-                isAbsent: false,
-                absentSource: null
-              }
-            }
-          },
-          { runValidators: true }
-        )));
-      }
-
-      broadcastScoreEvent(competitionId, scheduleId, 'check-in-updated', {
+    for (const schedule of schedules) {
+      if (clearScores && isStrengthSchedule(schedule)) await recalculateStrengthResults(competitionId, String(schedule._id), req.user.id);
+      broadcastScoreEvent(competitionId, String(schedule._id), 'check-in-updated', {
+        clearedParticipantIds: clearScores ? affectedIds : [],
         participantId: String(participant._id),
         status,
         updates: updatedTargets.map((target) => ({
@@ -1578,6 +1544,8 @@ exports.updateParticipantCheckInStatus = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  } finally {
+    lockedKeys.reverse().forEach(releaseLock);
   }
 };
 
@@ -1717,17 +1685,14 @@ exports.importParticipants = async (req, res, next) => {
         const { excelRow, ...sourceData } = source;
         const participantData = {
           ...sourceData,
+          isVirtualTeam: false,
           competition: competitionId,
           user: req.user.id,
           members: Array.isArray(sourceData.members) ? sourceData.members : []
         };
         delete participantData.trampolineRegistrationKey;
-        if (getCompetitionSportType(competition) === SPORT_TYPES.WUSHU && participantData.athleteNumber) {
-          participantData.athleteNumber = await resolveAthleteNumber(participantData, req.user, { allowOwnerSelection: true });
-        } else {
-          // 未提供已确认编号的旧模板不猜测身份，保留为待管理员关联。
-          delete participantData.athleteNumber;
-        }
+        await new Participant(participantData).validate();
+        if (!participantData.isVirtualTeam) participantData.athleteNumber = await resolveAthleteNumber(participantData, req.user);
         if (getCompetitionSportType(competition) === SPORT_TYPES.TRAMPOLINE) participantData.isVirtualTeam = false;
         const key = duplicateKey(participantData);
         if (getCompetitionSportType(competition) === SPORT_TYPES.TRAMPOLINE) {

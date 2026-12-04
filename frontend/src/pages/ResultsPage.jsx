@@ -1,3 +1,4 @@
+import { canRankResult } from '../utils/checkInStatus';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getRankingProjectName } from '../utils/collectiveRanking.mjs';
 import { hasLegacyLargeScore } from '../utils/trampolineRegistration';
@@ -693,7 +694,7 @@ const ResultsPage = () => {
 
     // 按比赛项目（赛程）分组成绩
     const currentCompetition = competitions.find(c => c._id === filters.competitionId);
-    const grouped = results.reduce((groups, result) => {
+    const grouped = results.filter(canRankResult).reduce((groups, result) => {
       const originalName = getRankingProjectName(result.schedule);
       const scheduleName = isTrampolineCompetition(currentCompetition)
         ? trampolineResultGroupName(result, originalName, currentCompetition) : originalName;

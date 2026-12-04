@@ -80,8 +80,7 @@ test('真实接口：仅大网保存两套动作，各套D自动带入且可修�
     await Result.deleteOne({ _id: stored.id });
     await f.Participant.updateOne({ _id: p.id }, { checkInStatus: 'absent', isCheckedIn: false });
     const absent = await send(1, [null, null, null, null, null, null, null]);
-    assert.equal(absent.body.data.score, 0);
-    assert.equal(absent.body.data.status, 'verified');
-    assert.deepEqual(absent.body.data.details.routines.map(r => r.score), [0, 0]);
+    assert.equal(absent.status, 400);
+    assert.equal(await Result.countDocuments({ schedule: s.id, participant: p.id }), 0);
   } finally { await f.close(); }
 });

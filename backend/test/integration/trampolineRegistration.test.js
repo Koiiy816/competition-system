@@ -59,7 +59,7 @@ test('真实HTTP与MongoDB：蹦床跨项目报名、权限、年龄、团体编
     }
     assert.ok(schedules.filter(s => s.name.includes('小网')).every(s => s.judgeCount === 2));
     assert.ok(schedules.filter(s => s.name.includes('大网')).every(s => s.judgeCount === 7));
-    assert.ok(schedules.filter(s => s.name.includes('蹦床操')).every(s => s.judgeCount === 5));
+    assert.ok(schedules.filter(s => s.name.includes('蹦床操')).every(s => s.judgeCount === 7));
     // 通过真实提交接口验证新计分和评分栏位，覆盖首次提交与后续合并保存。
     f.users.other.roles = ['referee'];
     f.users.other.sportTypes = ['trampoline'];

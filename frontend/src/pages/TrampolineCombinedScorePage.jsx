@@ -1,3 +1,4 @@
+import { canRankResult } from '../utils/checkInStatus';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Box, Button, CircularProgress, Container, Typography } from '@mui/material';
@@ -100,8 +101,8 @@ export default function TrampolineCombinedScorePage() {
           const index = sequence++; const result = results[`${group.schedule._id}:${participant._id}`];
           const status = participant.checkInStatus || (participant.isCheckedIn ? 'checked' : 'not_checked');
           const score = Number(result?.score || 0);
-          const eligible = result?.status === 'verified' && score > 0 && !result?.details?.isAbsent && !participant.isTest;
-          const rank = eligible ? getLargeTrampolineRank(group.scores, score, participant.gender, competition, group.schedule.name) : '-';
+          const eligible = status === 'checked' && canRankResult(result) && result?.status === 'verified' && score > 0 && !result?.details?.isAbsent && !participant.isTest;
+          const rank = eligible ? getLargeTrampolineRank(group.scores.filter(canRankResult), score, participant.gender, competition, group.schedule.name) : '-';
           return <LargeTrampolineScoreRows key={participant._id} cardLayout participant={participant} initialResult={result} scheduleStatus={run.status === 'completed' ? 'completed' : group.schedule.status}
             canEdit onSave={(pid, data) => save(group.schedule._id, pid, data)} onCheckIn={(p, s) => checkIn(group.schedule._id, p, s)} canCheckIn={run.status !== 'completed'}
             isCheckInUpdating={updating === participant._id} index={index} displayNameContent={participant.name || participant.user?.name || '未知'}
