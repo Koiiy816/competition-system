@@ -69,13 +69,17 @@ test('武术集体项目分场、各场地裁判录分、统一排名及安全�
       const scores = [8.5, 9, 8, 9, 0, 10];
       for (let i = 0; i < teams.length; i++) {
         const response = await score(batches[i < 3 ? 0 : 1], teams[i], scores[i]);
-        assert.equal(response.status, 200, JSON.stringify(response.body));
+        assert.equal(response.status, i === 4 ? 400 : 200, JSON.stringify(response.body));
+        if (i === 4) assert.equal(await Result.countDocuments({ participant: teams[i].id }), 0);
       }
+      // 历史残留的高分也不能让缺席队伍进入正式排名。
+      await Result.create({ competition: f.competition.id, schedule: batches[1].id, participant: teams[4].id,
+        score: 10, status: 'verified', submittedBy: f.users.chief.id, details: { scores: Array(5).fill(10) } });
       await Schedule.findByIdAndUpdate(batches[1].id, { name: '第二场地自订批次名' });
       const response = await f.request(`${base}/results?status=verified&limit=100`, { role: 'admin' });
       assert.equal(response.status, 200, JSON.stringify(response.body));
       const ranks = new Map(response.body.data.map(row => [row.participant._id, row.rank]));
-      assert.deepEqual(teams.map(team => ranks.get(team.id)), [3, 1, 4, 1, null, null]);
+      assert.deepEqual(teams.map(team => ranks.get(team.id)), [3, 1, 4, 1, undefined, null]);
       const filtered = await f.request(`${base}/results?status=verified&scheduleId=${batches[0].id}&limit=1`, { role: 'admin' });
       assert.equal(filtered.status, 200);
       assert.equal(filtered.body.data[0].rank, ranks.get(filtered.body.data[0].participant._id));

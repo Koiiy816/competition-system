@@ -625,7 +625,7 @@ const AdminPage = () => {
               if (role === 'referee' && sportSection === 'trampoline') {
                 const groups = [
                   ['完成／技术裁判', ['E1', 'E2', 'E3', 'E4']],
-                  ['艺术裁判', ['A1', 'A2']], ['难度裁判', ['D']],
+                  ['艺术裁判', ['A1', 'A2', 'A3']], ['难度裁判', ['D']],
                   ['位移裁判', ['T']], ['高度裁判', ['H']], ['岗位待分配', ['']]
                 ];
                 return <Box key={role}>{groups.map(([label, positions]) => renderUserTable(list.filter(item => positions.includes(item.trampolineJudgePosition || '')), label))}</Box>;
@@ -772,7 +772,7 @@ const AdminPage = () => {
                 <Select value={editFormData.trampolineJudgePosition || ''} label="蹦床裁判评分岗位" onChange={e => setEditFormData({ ...editFormData, trampolineJudgePosition: e.target.value })}>
                   <MenuItem value="">未分配（不能评分）</MenuItem>
                   {['E1', 'E2', 'E3', 'E4'].map(p => <MenuItem key={p} value={p}>完成／技术裁判 · {p}</MenuItem>)}
-                  {['A1', 'A2'].map(p => <MenuItem key={p} value={p}>艺术裁判 · {p}</MenuItem>)}
+                  {['A1', 'A2', 'A3'].map(p => <MenuItem key={p} value={p}>艺术裁判 · {p}</MenuItem>)}
                   <MenuItem value="D">难度裁判 · D</MenuItem>
                   <MenuItem value="T">位移裁判 · T</MenuItem>
                   <MenuItem value="H">高度裁判 · H</MenuItem>

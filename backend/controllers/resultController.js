@@ -1,30 +1,19 @@
-const { getTrampolineScoringType, calculateTrampolineScore, getTrampolineJudgeIndex, hasLegacyLargeScore } = require('../utils/trampolineScoring');
+const { getTrampolineScoringType, calculateTrampolineScore, getTrampolineJudgeIndex, hasLegacyLargeScore, hasLegacyRoutineScore } = require('../utils/trampolineScoring');
 const { isLargeTrampolineEvent } = require('../utils/trampolinePlan');
 const Result = require('../models/Result');
 const Schedule = require('../models/Schedule');
 const Competition = require('../models/Competition');
 const Participant = require('../models/Participant');
 const { calculateDivingDiveScore } = require('../utils/divingScoring');
-const { isStrengthSchedule, normalizeStrengthEvents, mergeStrengthEvents, pointsForRank } = require('../utils/strengthScoring');
+const { isStrengthSchedule, normalizeStrengthEvents, mergeStrengthEvents } = require('../utils/strengthScoring');
 const { broadcastScoreEvent, openScoreStream } = require('../utils/scoreUpdateStream');
 const { getCompetitionSportType, SPORT_TYPES } = require('../utils/competitionType');
 const { getConfiguredJudgeCount } = require('../utils/competitionJudgeCount');
 const { attachCollectiveRanks, acquireCollectiveLock } = require('../utils/collectiveBatches');
 
-// --- 新增：内存并发锁，防止多名裁判同时打分互相覆盖（0分BUG） ---
-const scoreLocks = {};
-
-const acquireLock = async (key) => {
-  while (scoreLocks[key]) {
-    await new Promise(resolve => setTimeout(resolve, 20)); // 每20ms检查一次锁
-  }
-  scoreLocks[key] = true;
-};
-
-const releaseLock = (key) => {
-  delete scoreLocks[key];
-};
-// -----------------------------------------------------------------
+const { acquireLock, releaseLock, acquireScoringLocks } = require('../utils/scoringLock');
+const { getEffectiveCheckInStatus, canRankResult, validateScoringEntry } = require('../utils/checkInStatus');
+const { recalculateStrengthResults } = require('../utils/strengthResults');
 
 exports.openScoreStream = openScoreStream;
 
@@ -66,36 +55,6 @@ function getStatusLabel(status) {
   };
   return statusLabels[status] || status;
 }
-
-function normalizeCheckInStatus(participant) {
-  if (!participant) return 'not_checked';
-  if (['not_checked', 'checked', 'absent'].includes(participant.checkInStatus)) {
-    return participant.checkInStatus;
-  }
-  return participant.isCheckedIn ? 'checked' : 'not_checked';
-}
-
-function getEffectiveCheckInStatus(participant) {
-  if (!participant) return 'not_checked';
-
-  if (!participant.isVirtualTeam) {
-    return normalizeCheckInStatus(participant);
-  }
-
-  const teamMembers = participant.teamMembers || [];
-  if (teamMembers.length === 0) {
-    return normalizeCheckInStatus(participant);
-  }
-
-  const statuses = teamMembers.map(normalizeCheckInStatus);
-
-  if (statuses.every(status => status === 'checked')) return 'checked';
-  if (statuses.every(status => status === 'absent')) return 'absent';
-  if (statuses.every(status => status === 'not_checked')) return 'not_checked';
-
-  return 'mixed';
-}
-
 
 function getAllowedJudgeIndex(user) {
   if (!user?.name) return -1;
@@ -164,7 +123,7 @@ exports.submitDivingScore = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Synchronized diving requires a two-member team' });
     }
     const checkInStatus = getEffectiveCheckInStatus(participant);
-    if (checkInStatus !== 'checked' && checkInStatus !== 'absent') return res.status(400).json({ success: false, message: 'Participant must be checked in before scoring' });
+    if (checkInStatus !== 'checked') return res.status(400).json({ success: false, message: 'Participant must be checked in before scoring' });
     const isChiefOrAdmin = req.user.roles?.includes('admin') || req.user.roles?.includes('chief_referee');
     const allowedIndex = isChiefOrAdmin ? -1 : getAllowedJudgeIndex(req.user);
     if (!isChiefOrAdmin && (allowedIndex < 0 || allowedIndex >= (schedule.judgeCount || 5))) return res.status(403).json({ success: false, message: 'No assigned judge score column' });
@@ -259,7 +218,7 @@ exports.submitStrengthScore = async (req, res, next) => {
     if (!participant || !(schedule.participants || []).some((id) => id.toString() === participantId)) return res.status(400).json({ success: false, message: '参赛对象不在当前赛程中' });
     if (!isStrengthSchedule(schedule, participant)) return res.status(400).json({ success: false, message: '当前赛程不是素质力量项目' });
     const checkInStatus = getEffectiveCheckInStatus(participant);
-    if (checkInStatus !== 'checked' && checkInStatus !== 'absent') return res.status(400).json({ success: false, message: '参赛对象尚未检录，暂不能录入成绩' });
+    if (checkInStatus !== 'checked') return res.status(400).json({ success: false, message: '参赛对象尚未检录，暂不能录入成绩' });
     const normalizedEvents = checkInStatus === 'absent' ? [] : normalizeStrengthEvents(events);
     if (checkInStatus !== 'absent' && !normalizedEvents.length) return res.status(400).json({ success: false, message: '请录入至少一个有效的小项原始成绩' });
     const current = await Result.findOne({ schedule: scheduleId, participant: participantId });
@@ -274,52 +233,9 @@ exports.submitStrengthScore = async (req, res, next) => {
     };
     if (current) await Result.findByIdAndUpdate(current._id, data, { runValidators: true }); else await Result.create(data);
 
-    const allResults = await Result.find({ schedule: scheduleId });
-    const eventNames = [...new Set(allResults.flatMap((result) => (result.details?.events || []).map((event) => event.actionName)))];
-    const ranksByParticipant = new Map(allResults.map((result) => [result.participant.toString(), {}]));
-    for (const actionName of eventNames) {
-      const rows = allResults.map((result) => ({ result, event: (result.details?.events || []).find((item) => item.actionName === actionName) }))
-        .filter((row) => row.event && !row.result.details?.isAbsent)
-        .sort((a, b) => a.event.direction === 'asc' ? a.event.rawScore - b.event.rawScore : b.event.rawScore - a.event.rawScore);
-      let rank = 0; let previous;
-      rows.forEach((row, index) => {
-        if (index === 0 || row.event.rawScore !== previous) rank = index + 1;
-        previous = row.event.rawScore;
-        ranksByParticipant.get(row.result.participant.toString())[actionName] = { rank, points: pointsForRank(rank) };
-      });
-    }
-    for (const result of allResults) {
-      const details = { ...(result.details || {}) };
-      details.events = (details.events || []).map((event) => ({ ...event, ...(ranksByParticipant.get(result.participant.toString())[event.actionName] || { rank: null, points: 0 }) }));
-      const totalPoints = details.isAbsent ? 0 : details.events.reduce((sum, event) => sum + Number(event.points || 0), 0);
-      details.totalPoints = totalPoints;
-      result.details = details; result.score = totalPoints; result.status = 'verified'; result.verifiedBy = req.user.id; result.verifiedAt = new Date();
-      await result.save();
-    }
-    const strengthRank = (left, right) => {
-      if (left.details?.isAbsent !== right.details?.isAbsent) return left.details?.isAbsent ? 1 : -1;
-      if (right.score !== left.score) return Number(right.score || 0) - Number(left.score || 0);
-      for (let place = 1; place <= eventNames.length; place += 1) {
-        const leftCount = (left.details?.events || []).filter((event) => event.rank === place).length;
-        const rightCount = (right.details?.events || []).filter((event) => event.rank === place).length;
-        if (leftCount !== rightCount) return rightCount - leftCount;
-      }
-      return 0;
-    };
-    const rankedResults = [...allResults].sort(strengthRank);
-    for (let index = 0; index < rankedResults.length; index += 1) {
-      rankedResults[index].rank = rankedResults[index].details?.isAbsent ? null : index + 1;
-      await rankedResults[index].save();
-    }
+    const allResults = await recalculateStrengthResults(req.params.competitionId, scheduleId, req.user.id);
     if (schedule.status === 'scheduled') { schedule.status = 'ongoing'; await schedule.save(); }
     const saved = await Result.findOne({ schedule: scheduleId, participant: participantId });
-    // 素质力量一次保存会重算本场所有人的小项名次、积分和总排名。
-    // 将完整结果即时推送给同场打开的裁判长/管理员，避免其他卡片仍显示旧分数。
-    allResults.forEach((result) => {
-      broadcastScoreEvent(req.params.competitionId, scheduleId, 'score-updated', {
-        participantId: String(result.participant), result
-      });
-    });
     res.status(200).json({ success: true, data: saved, results: allResults });
   } catch (error) { next(error); } finally { releaseLock(lockKey); }
 };
@@ -329,10 +245,12 @@ exports.publishDivingRound = async (req, res, next) => {
   const { scheduleId, round } = req.body;
   const roundNumber = Number(round);
   if (!scheduleId || !Number.isInteger(roundNumber) || roundNumber < 1) return res.status(400).json({ success: false, message: '请提供有效的跳水轮次' });
+  let unlock;
   try {
     const schedule = await Schedule.findById(scheduleId).select('competition scoringMode divingFormat status participants');
     if (!schedule || schedule.competition.toString() !== req.params.competitionId) return res.status(404).json({ success: false, message: '未找到跳水赛程' });
     if (schedule.scoringMode !== 'diving') return res.status(400).json({ success: false, message: '当前赛程不是跳水项目' });
+    unlock = await acquireScoringLocks(scheduleId, schedule.participants.map(String));
     const participants = await Participant.find({ _id: { $in: schedule.participants } }).populate('teamMembers', 'isCheckedIn checkInStatus');
     const activeParticipantIds = participants.filter((participant) => getEffectiveCheckInStatus(participant) === 'checked').map((participant) => participant._id.toString());
     if (!activeParticipantIds.length) return res.status(400).json({ success: false, message: '当前赛程没有已检录的参赛对象' });
@@ -352,7 +270,7 @@ exports.publishDivingRound = async (req, res, next) => {
     res.status(200).json({ success: true, data: { scheduleId, publishedRound: roundNumber }, message: `第${roundNumber}轮已确认并公开到大屏` });
   } catch (error) {
     next(error);
-  }
+  } finally { unlock?.(); }
 };
 
 // 管理员在正式开赛前清除某场跳水的公开进度；保留原始裁判分和动作表，便于重新从第 1 轮确认。
@@ -464,6 +382,16 @@ exports.getResults = async (req, res, next) => {
       query.participant = req.query.participantId;
     }
 
+    if (query.status === 'verified' || req.path === '/public') {
+      const participants = await Participant.find(query.competition ? { competition: query.competition } : {})
+        .select('_id isVirtualTeam teamMembers isCheckedIn checkInStatus')
+        .populate('teamMembers', 'isCheckedIn checkInStatus').lean();
+      const ids = participants.filter(participant => getEffectiveCheckInStatus(participant) === 'checked'
+        && (!query.participant || String(participant._id) === String(query.participant))).map(participant => participant._id);
+      query.participant = { $in: ids };
+      query['details.isAbsent'] = { $ne: true };
+    }
+
     // 如果设置了 limit=1000（或类似大数字），则认为是请求所有数据，不强制限制为10
     const limitParam = parseInt(req.query.limit, 10);
     const limit = limitParam > 0 ? limitParam : 10;
@@ -480,7 +408,7 @@ exports.getResults = async (req, res, next) => {
         .lean();
       return res.status(200).json({
         success: true,
-        data: { version: latest ? `${latest._id}:${new Date(latest.updatedAt).getTime()}` : 'empty' }
+        data: { version: latest ? `${await Result.countDocuments(query)}:${latest._id}:${new Date(latest.updatedAt).getTime()}` : 'empty' }
       });
     }
 
@@ -492,7 +420,7 @@ exports.getResults = async (req, res, next) => {
       .populate('schedule', 'name startTime location court rankingGroupId rankingGroupName batchNumber')
       .populate({
         path: 'participant',
-        select: 'user name schoolName type teamName isTest isVirtualTeam teamMembers gender ageGroup grade event',
+        select: 'user name schoolName type teamName isTest isVirtualTeam teamMembers gender ageGroup grade event isCheckedIn checkInStatus',
         populate: [
           {
             path: 'user',
@@ -500,7 +428,7 @@ exports.getResults = async (req, res, next) => {
           },
           {
             path: 'teamMembers',
-            select: 'name'
+            select: 'name isCheckedIn checkInStatus'
           }
         ]
       })
@@ -561,7 +489,7 @@ exports.getResult = async (req, res, next) => {
           },
           {
             path: 'teamMembers',
-            select: 'name'
+            select: 'name isCheckedIn checkInStatus'
           }
         ]
       })
@@ -592,7 +520,9 @@ exports.getResult = async (req, res, next) => {
  * @access  Private/Admin/Organizer/Referee
  */
 exports.createResult = async (req, res, next) => {
+  let unlock;
   try {
+    unlock = await acquireScoringLocks(req.body.schedule, [req.body.participant]);
     // 设置比赛ID
     req.body.competition = req.params.competitionId;
     // 设置提交人ID
@@ -632,6 +562,9 @@ exports.createResult = async (req, res, next) => {
       });
     }
 
+    const eligibilityError = await validateScoringEntry(req.params.competitionId, req.body.schedule, req.body.participant);
+    if (eligibilityError) return res.status(400).json({success: false, message: eligibilityError});
+
     // 检查结果是否已存在
     const existingResult = await Result.findOne({
       schedule: req.body.schedule,
@@ -653,7 +586,7 @@ exports.createResult = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
-  }
+  } finally { unlock?.(); }
 };
 
 /**
@@ -694,7 +627,7 @@ exports.submitScore = async (req, res, next) => {
     if (scoringType === 'large' && ![0, 1].includes(routineIndex)) {
       return res.status(400).json({ success: false, message: '请选择蹦床1或蹦床2套次' });
     }
-    const judgeCount = scoringType ? (scoringType === 'large' ? 7 : scoringType === 'routine' ? 5 : 2) : (getConfiguredJudgeCount(competition) || schedule.judgeCount || 5);
+    const judgeCount = scoringType ? (scoringType === 'small' ? 2 : 7) : (getConfiguredJudgeCount(competition) || schedule.judgeCount || 5);
     const scoreSlots = scoringType ? judgeCount : 5;
     const isChiefOrAdmin = req.user.roles?.includes('admin') || req.user.roles?.includes('chief_referee');
     if (scoringType && (!Array.isArray(scores) || (isChiefOrAdmin && deduction != null
@@ -743,10 +676,10 @@ exports.submitScore = async (req, res, next) => {
       });
     }
 
-    if (effectiveCheckInStatus === 'not_checked') {
+    if (effectiveCheckInStatus !== 'checked') {
       return res.status(400).json({
         success: false,
-        message: '该参赛对象尚未检录，暂不能打分'
+        message: '该参赛对象未检录或已缺席，暂不能打分'
       });
     }
 
@@ -773,8 +706,8 @@ exports.submitScore = async (req, res, next) => {
       schedule: scheduleId,
       participant: participantId
     });
-    if (scoringType === 'routine' && result && result.details?.scoringType !== 'routine') {
-      return res.status(409).json({ success: false, message: '本队存在旧版蹦床操成绩，请先备份并核对旧成绩，再由管理员清空本场后使用五项计分' });
+    if (scoringType === 'routine' && hasLegacyRoutineScore(result)) {
+      return res.status(409).json({ success: false, message: '本队存在旧版蹦床操成绩，请先备份并核对旧成绩，再由管理员清空本场后使用七项平均计分' });
     }
     if (scoringType === 'large' && hasLegacyLargeScore(result)) {
       return res.status(409).json({ success: false, message: '该选手存在旧规则的大网成绩，请先由管理员清空对应场次测试成绩后重新打分' });
@@ -938,6 +871,7 @@ exports.submitScore = async (req, res, next) => {
  * @access  Private/Admin/Organizer/Referee
  */
 exports.updateResult = async (req, res, next) => {
+  let unlock;
   try {
     let result = await Result.findById(req.params.id);
 
@@ -966,6 +900,12 @@ exports.updateResult = async (req, res, next) => {
       });
     }
 
+    unlock = await acquireScoringLocks(result.schedule, [result.participant]);
+    result = await Result.findById(req.params.id);
+    if (!result) return res.status(404).json({success: false, message: '成绩已被清除，请刷新页面'});
+    const eligibilityError = await validateScoringEntry(req.params.competitionId, result.schedule, result.participant);
+    if (eligibilityError) return res.status(400).json({success: false, message: eligibilityError});
+
     // 不允许更改比赛ID、赛程ID、参赛者ID和提交人ID
     delete req.body.competition;
     delete req.body.schedule;
@@ -991,7 +931,7 @@ exports.updateResult = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
-  }
+  } finally { unlock?.(); }
 };
 
 /**
@@ -1035,8 +975,9 @@ exports.deleteResult = async (req, res, next) => {
  * @access  Private/Admin/Organizer
  */
 exports.verifyResult = async (req, res, next) => {
+  let unlock;
   try {
-    const result = await Result.findById(req.params.id);
+    let result = await Result.findById(req.params.id);
 
     if (!result) {
       return res.status(404).json({
@@ -1044,6 +985,13 @@ exports.verifyResult = async (req, res, next) => {
         message: `未找到ID为${req.params.id}的成绩`
       });
     }
+
+    if (String(result.competition) !== String(req.params.competitionId)) return res.status(404).json({success: false, message: '成绩不属于当前比赛'});
+    unlock = await acquireScoringLocks(result.schedule, [result.participant]);
+    result = await Result.findById(req.params.id);
+    if (!result) return res.status(404).json({success: false, message: '成绩已被清除，请刷新页面'});
+    const eligibilityError = await validateScoringEntry(req.params.competitionId, result.schedule, result.participant);
+    if (eligibilityError) return res.status(400).json({success: false, message: eligibilityError});
 
     // 更新状态和验证人
     result.status = 'verified';
@@ -1057,7 +1005,7 @@ exports.verifyResult = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
-  }
+  } finally { unlock?.(); }
 };
 
 /**
@@ -1121,12 +1069,17 @@ exports.importResults = async (req, res, next) => {
     const errors = [];
 
     for (let i = 0; i < results.length; i++) {
+      let unlock;
       try {
         const resultData = {
           ...results[i],
           competition: req.params.competitionId
         };
 
+        unlock = await acquireScoringLocks(resultData.schedule, [resultData.participant]);
+        const eligibilityError = await validateScoringEntry(req.params.competitionId, resultData.schedule, resultData.participant);
+        if (eligibilityError) throw new Error(eligibilityError);
+        resultData.submittedBy = req.user.id;
         const result = await Result.create(resultData);
         importedResults.push(result);
       } catch (error) {
@@ -1135,7 +1088,7 @@ exports.importResults = async (req, res, next) => {
           data: results[i],
           error: error.message
         });
-      }
+      } finally { unlock?.(); }
     }
 
     res.status(200).json({
@@ -1165,18 +1118,15 @@ exports.exportResults = async (req, res, next) => {
       .populate('schedule', 'name startTime location court rankingGroupId rankingGroupName batchNumber')
       .populate({
         path: 'participant',
-        select: 'user type teamName',
-        populate: {
-          path: 'user',
-          select: 'name email'
-        }
+        select: 'user type teamName isVirtualTeam teamMembers isCheckedIn checkInStatus',
+        populate: [{ path: 'user', select: 'name email' }, {path: 'teamMembers', select: 'isCheckedIn checkInStatus'}]
       })
       .sort({ createdAt: -1 });
 
     await attachCollectiveRanks(results);
 
     // 转换为导出格式
-    const exportData = results.map(result => ({
+    const exportData = results.filter(canRankResult).map(result => ({
       id: result._id,
       schedule: result.schedule?.rankingGroupName || result.schedule?.name || '',
       court: result.schedule?.court || result.schedule?.location || '',

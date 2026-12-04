@@ -1,3 +1,4 @@
+const {canRankResult} = require('../utils/checkInStatus');
 const Competition = require('../models/Competition');
 const Schedule = require('../models/Schedule');
 const Result = require('../models/Result');
@@ -135,12 +136,12 @@ exports.getAwards = async (req, res, next) => {
 
     const [schedules, results, confirmations] = await Promise.all([
       Schedule.find({ competition: competition._id }).lean(),
-      Result.find({ competition: competition._id }).populate('participant', 'name schoolName teamName gender coach isTest isVirtualTeam checkInStatus isCheckedIn').lean(),
+      Result.find({ competition: competition._id }).populate({path: 'participant', select: 'name schoolName teamName gender coach isTest isVirtualTeam teamMembers checkInStatus isCheckedIn', populate: {path: 'teamMembers', select: 'checkInStatus isCheckedIn'}}).lean(),
       AwardConfirmation.find({ competition: competition._id }).lean()
     ]);
     const scheduleById = new Map(schedules.map(schedule => [keyOf(schedule), schedule]));
     const decisions = new Map(confirmations.map(item => [`${item.awardKey}|${item.recipientKey}`, item]));
-    const valid = results.filter(item => item.participant && !item.participant.isTest && !item.details?.isAbsent && finalScore(item) > 0);
+    const valid = results.filter(item => item.status === 'verified' && item.participant && !item.participant.isTest && canRankResult(item) && finalScore(item) > 0);
 
     // Every event award list is visible for checking results; it is not used for ceremony substitution.
     const eventsBySchedule = new Map();

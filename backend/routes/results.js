@@ -42,6 +42,16 @@ router.get(
   resultController.openScoreStream
 );
 
+// @route   GET api/competitions/:competitionId/results/export
+// @desc    导出成绩
+// @access  私有/管理员、主裁
+router.get(
+  '/export',
+  [auth, authorize('admin', 'chief_referee')],
+  resultController.exportResults
+);
+
+
 // @route   GET api/competitions/:competitionId/results/:id
 // @desc    获取单条成绩详情
 // @access  私有/管理员、主裁或裁判
@@ -173,15 +183,6 @@ router.post(
   '/import',
   [auth, authorize('admin', 'chief_referee')],
   resultController.importResults
-);
-
-// @route   GET api/competitions/:competitionId/results/export
-// @desc    导出成绩
-// @access  私有/管理员、主裁
-router.get(
-  '/export',
-  [auth, authorize('admin', 'chief_referee')],
-  resultController.exportResults
 );
 
 module.exports = router;

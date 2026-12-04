@@ -57,7 +57,7 @@ test('蹦床同步兼容旧标题、追加新报名、分组组队、新建待�
       const schedule = await Schedule.findOne({ competition: c.id, name });
       assert.ok(schedule, name);
       assert.ok(!schedule.scheduleDate && !schedule.timeSlot && !schedule.court);
-      assert.equal(schedule.judgeCount, name.includes('蹦床操') ? 5 : 2);
+      assert.equal(schedule.judgeCount, name.includes('蹦床操') ? 7 : 2);
     }
     const all = await Schedule.find({ competition: c.id });
     const ids = all.flatMap(s => s.participants.map(String));

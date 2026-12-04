@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { clearCheckInResults } from '../utils/checkInStatus';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box, Typography, Button, Table, TableBody, TableCell, TableContainer,
@@ -18,7 +19,7 @@ import { trampolineGenderGroup, usesMixedGenderLargeRanking } from '../utils/tra
 import { useAuth } from '../contexts/AuthContext';
 import PrintPreviewModal from '../components/PrintPreviewModal';
 import { calculateDivingDiveScore } from '../utils/divingScoring';
-import { getScheduleDisplayName, getTrampolineScoringOptions, calculateTrampolineScore, getTrampolineJudgeIndex, hasLegacyLargeScore } from '../utils/trampolineRegistration';
+import { getScheduleDisplayName, getTrampolineScoringOptions, calculateTrampolineScore, getTrampolineJudgeIndex, hasLegacyLargeScore, hasLegacyRoutineScore } from '../utils/trampolineRegistration';
 import { getTrampolineRoutineD } from '../utils/trampolinePlan';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition } from '../utils/awardRules';
 import { isTrampolineCompetition } from '../utils/competitionType';
@@ -147,6 +148,8 @@ const formatScheduleTime = (schedule) => {
 };
 
 export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupParticipantId, canEdit, onSave, onCheckIn, canCheckIn, isCheckInUpdating, index, displayNameContent, isChiefOrAdmin, allowedIndex, judgeCount, currentRank, isDuplicateScore, checkInStatus, hideParticipantName, scoringType, routineLabel, showIdentity = true, identityRowSpan = 1, combinedScore, cardLayout = false }) => {
+  const scoringEnabled = checkInStatus === 'checked';
+  const hasLegacyRoutine = scoringType === 'routine' && hasLegacyRoutineScore(initialResult);
   const [scores, setScores] = useState(Array(Math.max(5, judgeCount)).fill(''));
   const [deduction, setDeduction] = useState('');
   const [finalScore, setFinalScore] = useState(0);
@@ -155,15 +158,23 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
   const [isAbsent, setIsAbsent] = useState(false);
 
   useEffect(() => {
+    if (!scoringEnabled) {
+      setScores(Array(Math.max(5, judgeCount)).fill(''));
+      setDeduction('');
+      setFinalScore(0);
+      setIsDirty(false);
+      setIsAbsent(checkInStatus === 'absent');
+      return;
+    }
     if (initialResult) {
-      const savedScores = scoringType && initialResult.details?.scoringType !== scoringType ? [] : initialResult.details?.scores || initialResult.scores || [];
+      const savedScores = hasLegacyRoutine || (scoringType && initialResult.details?.scoringType !== scoringType) ? [] : initialResult.details?.scores || initialResult.scores || [];
       const newScores = savedScores.map(score => score ?? '');
       while (newScores.length < Math.max(5, judgeCount)) newScores.push('');
       // 如果当前行没有在被编辑，才用后端的最新数据覆盖，防止打断用户输入
       if (!isDirty) {
         setScores(newScores.slice(0, Math.max(5, judgeCount)));
-        setDeduction(scoringType && initialResult.details?.scoringType !== scoringType ? '' : initialResult.details?.deduction ?? initialResult.deduction ?? '');
-        setFinalScore(scoringType && initialResult.details?.scoringType !== scoringType ? 0 : initialResult.score ?? initialResult.finalScore ?? 0);
+        setDeduction(hasLegacyRoutine || (scoringType && initialResult.details?.scoringType !== scoringType) ? '' : initialResult.details?.deduction ?? initialResult.deduction ?? '');
+        setFinalScore(hasLegacyRoutine || (scoringType && initialResult.details?.scoringType !== scoringType) ? 0 : initialResult.score ?? initialResult.finalScore ?? 0);
         setIsAbsent(checkInStatus === 'absent' || initialResult.details?.isAbsent || false);
       }
     } else {
@@ -174,10 +185,10 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
         setIsAbsent(checkInStatus === 'absent');
       }
     }
-  }, [initialResult, isDirty, checkInStatus, judgeCount, scoringType]);
+  }, [initialResult, isDirty, checkInStatus, judgeCount, scoringType, hasLegacyRoutine, scoringEnabled]);
 
   useEffect(() => {
-    if (!isDirty) return;
+    if (!isDirty || !scoringEnabled) return;
     if (scoringType) {
       setFinalScore(calculateTrampolineScore(scores, deduction, scoringType));
       return;
@@ -195,7 +206,7 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
     // 这里把 deduction 的逻辑改成直接相加，因为我们要支持加分（正数）和减分（负数）
     const finalCalculated = totalCalculated + numericDeduction;
     setFinalScore(Math.round(finalCalculated * 100) / 100);
-  }, [scores, deduction, isDirty, judgeCount, scoringType]);
+  }, [scores, deduction, isDirty, judgeCount, scoringType, hasLegacyRoutine]);
 
   const handleScoreChange = (idx, value) => {
     const newScores = [...scores];
@@ -246,7 +257,7 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
   const isLockedForMe = !isChiefOrAdmin && ((scoringType ? initialResult?.details?.scoringType === scoringType && initialResult?.details?.scores?.[allowedIndex] != null && !(allowedIndex === 4 && initialResult?.details?.autoDifficulty) : myInitialScore > 0) || ((!scoringType || initialResult?.details?.scoringType === scoringType) && initialResult?.status === 'verified'));
 
   const isMakeupTarget = makeupParticipantId && String(participant._id) === String(makeupParticipantId);
-  const disabled = (isCompleted && !isMakeupTarget) || !canEdit || isLockedForMe || isAbsent || isNotChecked || isMixed;
+  const disabled = hasLegacyRoutine || (isCompleted && !isMakeupTarget) || !canEdit || isLockedForMe || isAbsent || isNotChecked || isMixed;
   
   const renderIndices = Array.from({ length: judgeCount }, (_, index) => index);
 
@@ -258,16 +269,16 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
         {renderIndices.map(idx => {
           const isMyField = isChiefOrAdmin || allowedIndex === idx;
           return <TextField key={idx} label={labels[idx]} size="small" fullWidth
-            value={isMyField ? scores[idx] : '***'} onChange={e => handleScoreChange(idx, e.target.value)}
+            value={scoringEnabled ? (isMyField ? scores[idx] : '***') : ''} onChange={e => handleScoreChange(idx, e.target.value)}
             disabled={disabled || !isMyField} inputProps={{ step: '0.01', min: '0', inputMode: 'decimal', 'aria-label': `${routineLabel} ${labels[idx]}` }}
             sx={{ minWidth: 0, bgcolor: isDirty && isMyField && scores[idx] !== '' ? '#fff8e1' : 'inherit' }} />;
         })}
-        <TextField label="裁判长扣分" size="small" fullWidth value={isChiefOrAdmin ? deduction : '***'}
+        <TextField label="裁判长扣分" size="small" fullWidth value={scoringEnabled ? (isChiefOrAdmin ? deduction : '***') : ''}
           onChange={e => handleDeductionChange(e.target.value)} disabled={disabled || !isChiefOrAdmin}
           inputProps={{ min: 0, step: '0.01', inputMode: 'decimal', 'aria-label': `${routineLabel} 裁判长扣分` }} sx={{ minWidth: 0 }} />
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
-        {isChiefOrAdmin && <Typography fontWeight={700} color="primary">套次得分：{isAbsent ? '缺席/弃权' : (finalScore > 0 || (scoringType && (isDirty || initialResult?.details?.scoringType === scoringType)) ? finalScore.toFixed(2) : '-')}</Typography>}
+        {isChiefOrAdmin && <Typography fontWeight={700} color="primary">套次得分：{isAbsent ? '缺席/弃权' : (scoringEnabled && (finalScore > 0 || (scoringType && (isDirty || initialResult?.details?.scoringType === scoringType))) ? finalScore.toFixed(2) : '-')}</Typography>}
         {!isAbsent && !isNotChecked && !isMixed && <Button variant="contained" size="small" onClick={handleSave}
           disabled={disabled || isSaving || (!isDirty && !isChiefOrAdmin && !(allowedIndex === 4 && initialResult?.details?.autoDifficulty && scores[4] !== '' && scores[4] != null))}
           color={isDirty ? 'warning' : (isChiefOrAdmin && initialResult?.status === 'verified' ? 'success' : 'primary')}>
@@ -319,7 +330,7 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
         // 1. 如果是裁判长或管理员 (isChiefOrAdmin)，能看到真实分数 (scores[idx])
         // 2. 如果是普通裁判，且是自己的格子 (isMyField)，能看到真实分数 (scores[idx])
         // 3. 如果是普通裁判，但不是自己的格子，统统显示 '***'，无视里面到底有没有分数
-        const displayValue = (isChiefOrAdmin || isMyField) ? scores[idx] : '***';
+        const displayValue = scoringEnabled ? ((isChiefOrAdmin || isMyField) ? scores[idx] : '***') : '';
 
         return (
           <TableCell key={idx} align="center" sx={{ verticalAlign: 'middle', px: 0.5, minWidth: '55px' }}>
@@ -344,7 +355,7 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
         <TextField
           variant="outlined"
           size="small"
-          value={isChiefOrAdmin ? deduction : '***'}
+          value={scoringEnabled ? (isChiefOrAdmin ? deduction : '***') : ''}
           onChange={(e) => handleDeductionChange(e.target.value)}
           disabled={disabled || !isChiefOrAdmin}
           color={parseFloat(deduction) > 0 ? "success" : "error"}
@@ -353,7 +364,7 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
           className="no-print"
         />
         <Box sx={{ display: 'none', '@media print': { display: 'block', color: 'red' } }}>
-          {isChiefOrAdmin ? (deduction || '-') : '***'}
+          {scoringEnabled ? (isChiefOrAdmin ? (deduction || '-') : '***') : '-'}
         </Box>
       </TableCell>
 
@@ -372,14 +383,14 @@ export const ScoreRow = ({ participant, initialResult, scheduleStatus, makeupPar
             display: 'inline-block'
           }}
         >
-          {isAbsent ? '缺席/弃权' : (finalScore > 0 || (scoringType && (isDirty || initialResult?.details?.scoringType === scoringType)) ? finalScore.toFixed(2) : '-')}
+          {isAbsent ? '缺席/弃权' : (scoringEnabled && (finalScore > 0 || (scoringType && (isDirty || initialResult?.details?.scoringType === scoringType))) ? finalScore.toFixed(2) : '-')}
         </Typography>
       </TableCell>}
 
       {isChiefOrAdmin && showIdentity && combinedScore !== undefined && <TableCell rowSpan={identityRowSpan} align="center" sx={{ fontWeight: 800 }}>{combinedScore}</TableCell>}
       {isChiefOrAdmin && showIdentity && <TableCell rowSpan={identityRowSpan} align="center" sx={{ verticalAlign: 'middle' }}>
         <Typography variant="h6" fontWeight="bold" color="secondary" sx={{ fontSize: '1.1rem' }}>
-          {currentRank || '-'}
+          {scoringEnabled ? (currentRank || '-') : '-'}
         </Typography>
       </TableCell>}
 
@@ -438,7 +449,7 @@ export const LargeTrampolineScoreRows = (props) => {
     return { score: saved?.score || 0, status: saved?.status,
       details: { ...saved, scoringType: 'large', scores, autoDifficulty, isAbsent: initialResult?.details?.isAbsent } };
   }), [initialResult, routines]);
-  const combinedScore = initialResult?.details?.routines
+  const combinedScore = props.checkInStatus === 'checked' && initialResult?.details?.routines
     ? `${Number(initialResult.score || 0).toFixed(2)}${initialResult.status === 'verified' ? '' : '（待确认）'}` : '待两套评分';
   if (props.cardLayout) {
     const checkInMeta = getCheckInStatusMeta(props.checkInStatus);
@@ -463,21 +474,22 @@ export const LargeTrampolineScoreRows = (props) => {
     onSave={(participantId, data) => onSave(participantId, { ...data, routineIndex: index })} />)}</>;
 };
 
-const DivingScoreCard = ({ participant, schedule, initialResult, format, scheduleStatus, canEdit, isChiefOrAdmin, allowedIndex, onSave, currentRank, checkInStatus, canCheckIn, onCheckIn, isCheckInUpdating }) => {
+export const DivingScoreCard = ({ participant, schedule, initialResult, format, scheduleStatus, canEdit, isChiefOrAdmin, allowedIndex, onSave, currentRank, checkInStatus, canCheckIn, onCheckIn, isCheckInUpdating }) => {
   const [dives, setDives] = useState([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const participantProgram = React.useMemo(() => getParticipantDivingProgram(participant), [participant]);
   const hasParticipantPlan = hasUsableDivingPlan(participant, format);
   useEffect(() => {
-    if (dirty) return;
-    const saved = initialResult?.details?.dives || [];
+    if (dirty && checkInStatus === 'checked') return;
+    if (checkInStatus !== 'checked') setDirty(false);
+    const saved = checkInStatus === 'checked' ? initialResult?.details?.dives || [] : [];
     setDives((participantProgram || []).map((action, index) => ({
       ...action,
       scores: Array.from({ length: 5 }, (_, judgeIndex) => saved[index]?.scores?.[judgeIndex] ?? ''),
       deduction: saved[index]?.deduction ?? ''
     })));
-  }, [initialResult, participantProgram, dirty]);
+  }, [initialResult, participantProgram, dirty, checkInStatus]);
 
   const isAbsent = checkInStatus === 'absent' || initialResult?.details?.isAbsent;
   const canEnter = canEdit && scheduleStatus !== 'completed' && checkInStatus === 'checked' && !isAbsent && hasParticipantPlan;
@@ -524,7 +536,7 @@ const DivingScoreCard = ({ participant, schedule, initialResult, format, schedul
   return <Paper variant="outlined" sx={{ mb: 2, overflow: 'hidden' }}>
     <Box sx={{ p: 1.5, bgcolor: 'primary.50', display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
       <Box><Typography fontWeight="bold">{participantName}</Typography><Typography variant="body2" color="text.secondary">{participant.schoolName || participant.teamName || '-'} · {format === 'synchronized' ? '双人跳水' : '个人跳水'}</Typography></Box>
-      {isChiefOrAdmin && <Box sx={{ textAlign: 'right' }}><Typography variant="body2">实时总分</Typography><Typography variant="h6" color={isAbsent ? 'error.main' : 'primary.main'}>{isAbsent ? '缺席/弃权' : total.toFixed(2)}</Typography><Typography variant="caption">排名：{currentRank || '-'}</Typography></Box>}
+      {isChiefOrAdmin && <Box sx={{ textAlign: 'right' }}><Typography variant="body2">实时总分</Typography><Typography variant="h6" color={isAbsent ? 'error.main' : 'primary.main'}>{isAbsent ? '缺席/弃权' : checkInStatus === 'checked' ? total.toFixed(2) : '-'}</Typography><Typography variant="caption">排名：{checkInStatus === 'checked' ? (currentRank || '-') : '-'}</Typography></Box>}
     </Box>
     {canCheckIn && <Box className="no-print" sx={{ px: 1.5, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
       <Typography variant="body2">检录状态：</Typography><Chip size="small" label={getCheckInStatusMeta(checkInStatus).label} color={getCheckInStatusMeta(checkInStatus).color} />
@@ -540,16 +552,17 @@ const DivingScoreCard = ({ participant, schedule, initialResult, format, schedul
   </Paper>;
 };
 
-const StrengthScoreCard = ({ participant, schedule, initialResult, scheduleStatus, canEdit, isChiefOrAdmin, onSave, currentRank, checkInStatus, canCheckIn, onCheckIn, isCheckInUpdating }) => {
+export const StrengthScoreCard = ({ participant, schedule, initialResult, scheduleStatus, canEdit, isChiefOrAdmin, onSave, currentRank, checkInStatus, canCheckIn, onCheckIn, isCheckInUpdating }) => {
   const configuredEvents = React.useMemo(() => getStrengthEvents(participant, schedule), [participant, schedule]);
   const [events, setEvents] = useState([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    if (dirty) return;
-    const saved = initialResult?.details?.events || [];
+    if (dirty && checkInStatus === 'checked') return;
+    if (checkInStatus !== 'checked') setDirty(false);
+    const saved = checkInStatus === 'checked' ? initialResult?.details?.events || [] : [];
     setEvents(configuredEvents.map((item) => ({ ...item, rawScore: saved.find((event) => event.actionName === item.actionName)?.rawScore ?? '' })));
-  }, [configuredEvents, initialResult, dirty]);
+  }, [configuredEvents, initialResult, dirty, checkInStatus]);
   const isAbsent = checkInStatus === 'absent' || initialResult?.details?.isAbsent;
   const canEnter = canEdit && isChiefOrAdmin && scheduleStatus !== 'completed' && checkInStatus === 'checked' && !isAbsent;
   const name = participant.name || participant.user?.name || '未知选手';
@@ -566,7 +579,7 @@ const StrengthScoreCard = ({ participant, schedule, initialResult, scheduleStatu
   return <Paper variant="outlined" sx={{ mb: 2, overflow: 'hidden' }}>
     <Box sx={{ p: 1.5, bgcolor: 'primary.50', display: 'flex', justifyContent: 'space-between', gap: 2 }}>
       <Box><Typography fontWeight="bold">{name}</Typography><Typography variant="body2" color="text.secondary">{participant.schoolName || participant.teamName || '-'}</Typography></Box>
-      {isChiefOrAdmin && <Box sx={{ textAlign: 'right' }}><Typography variant="body2">小项积分总分</Typography><Typography variant="h6" color={isAbsent ? 'error.main' : 'primary.main'}>{isAbsent ? '弃权' : Number(initialResult?.score || 0)}</Typography><Typography variant="caption">总排名：{currentRank || '-'}</Typography></Box>}
+      {isChiefOrAdmin && <Box sx={{ textAlign: 'right' }}><Typography variant="body2">小项积分总分</Typography><Typography variant="h6" color={isAbsent ? 'error.main' : 'primary.main'}>{isAbsent ? '弃权' : checkInStatus === 'checked' ? Number(initialResult?.score || 0) : '-'}</Typography><Typography variant="caption">总排名：{checkInStatus === 'checked' ? (currentRank || '-') : '-'}</Typography></Box>}
     </Box>
     {canCheckIn && <Box className="no-print" sx={{ px: 1.5, pt: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
       <Typography variant="body2">检录状态：</Typography><Chip size="small" label={getCheckInStatusMeta(checkInStatus).label} color={getCheckInStatusMeta(checkInStatus).color} />
@@ -576,7 +589,7 @@ const StrengthScoreCard = ({ participant, schedule, initialResult, scheduleStatu
     {!isChiefOrAdmin && <Alert severity="info" sx={{ m: 1.5 }}>素质力量成绩仅由裁判长录入。</Alert>}
     {!isAbsent && checkInStatus !== 'checked' && <Alert severity="warning" sx={{ m: 1.5 }}>请先完成检录后再录入。</Alert>}
     <TableContainer><Table size="small"><TableHead><TableRow><TableCell>小项/动作</TableCell><TableCell align="center">排名依据</TableCell><TableCell align="center">原始成绩</TableCell><TableCell align="center">小项名次</TableCell><TableCell align="center">积分</TableCell></TableRow></TableHead>
-      <TableBody>{events.map((event, index) => { const saved = initialResult?.details?.events?.find((item) => item.actionName === event.actionName); return <TableRow key={`${event.actionName}-${index}`}><TableCell>{index + 1}. {event.actionName}</TableCell><TableCell align="center">{strengthRankingBasis(event.actionName)}</TableCell><TableCell align="center"><TextField size="small" type="number" value={event.rawScore} disabled={!canEnter} onChange={(e) => { setEvents((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, rawScore: e.target.value } : item)); setDirty(true); }} InputProps={{ endAdornment: <InputAdornment position="end">{strengthUnit(event.actionName)}</InputAdornment> }} inputProps={{ min: 0, step: 0.01, style: { width: 90, textAlign: 'center' } }} /></TableCell><TableCell align="center">{saved?.rank || '-'}</TableCell><TableCell align="center">{saved?.points ?? '-'}</TableCell></TableRow>; })}</TableBody>
+      <TableBody>{events.map((event, index) => { const saved = checkInStatus === 'checked' ? initialResult?.details?.events?.find((item) => item.actionName === event.actionName) : null; return <TableRow key={`${event.actionName}-${index}`}><TableCell>{index + 1}. {event.actionName}</TableCell><TableCell align="center">{strengthRankingBasis(event.actionName)}</TableCell><TableCell align="center"><TextField size="small" type="number" value={event.rawScore} disabled={!canEnter} onChange={(e) => { setEvents((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, rawScore: e.target.value } : item)); setDirty(true); }} InputProps={{ endAdornment: <InputAdornment position="end">{strengthUnit(event.actionName)}</InputAdornment> }} inputProps={{ min: 0, step: 0.01, style: { width: 90, textAlign: 'center' } }} /></TableCell><TableCell align="center">{saved?.rank || '-'}</TableCell><TableCell align="center">{saved?.points ?? '-'}</TableCell></TableRow>; })}</TableBody>
     </Table></TableContainer>
     <Box className="no-print" sx={{ p: 1.5, display: 'flex', justifyContent: 'flex-end' }}><Button variant="contained" onClick={save} disabled={!canEnter || saving || !dirty || events.every((event) => String(event.rawScore ?? '').trim() === '')}>{saving ? '保存中…' : '保存已录入小项并重算排名'}</Button></Box>
   </Paper>;
@@ -696,25 +709,7 @@ const CompetitionScoreEntryPage = () => {
                   }
                   return participant;
                 }));
-                if (payload.participantId) {
-                  setResults((current) => {
-                    const existing = current[payload.participantId];
-                    if (!existing) return current;
-                    return {
-                      ...current,
-                      [payload.participantId]: {
-                        ...existing,
-                        score: payload.status === 'absent' ? 0 : existing.score,
-                        status: 'pending',
-                        details: {
-                          ...(existing.details || {}),
-                          isAbsent: payload.status === 'absent',
-                          absentSource: payload.status === 'absent' ? 'check_in' : null
-                        }
-                      }
-                    };
-                  });
-                }
+                setResults(current => clearCheckInResults(current, payload));
               }
               if (eventLine === 'event: schedule-status-updated') {
                 setSchedule((current) => current ? { ...current, status: payload.status } : current);
@@ -1067,11 +1062,11 @@ const CompetitionScoreEntryPage = () => {
   const participantRanks = React.useMemo(() => {
     if (schedule?.rankingGroupId) {
       return Object.fromEntries(participants.map(participant => [participant._id,
-        participant.isTest || results[participant._id]?.status !== 'verified' ? '-' : (results[participant._id]?.rank ?? '-')
+        participant.isTest || getParticipantCheckInStatus(participant) !== 'checked' || results[participant._id]?.status !== 'verified' ? '-' : (results[participant._id]?.rank ?? '-')
       ]));
     }
     // 排除测试人员，不让他们参与排名计算
-    const scoresList = participants.filter(p => !p.isTest && (scoringType !== 'large'
+    const scoresList = participants.filter(p => !p.isTest && getParticipantCheckInStatus(p) === 'checked' && (scoringType !== 'large'
       || (results[p._id]?.status === 'verified' && results[p._id]?.details?.routines?.length === 2
         && results[p._id].details.routines.every(routine => routine?.status === 'verified')))).map(p => {
       const res = results[p._id];
@@ -1162,7 +1157,7 @@ const CompetitionScoreEntryPage = () => {
 
       {error && <Alert severity="error" sx={{ mb: 2 }} className="no-print">{error}</Alert>}
       {scoringType === 'large' && Object.values(results).some(hasLegacyLargeScore) && <Alert severity="warning" sx={{ mb: 2 }}>本场有旧规则的大网测试成绩；请由管理员确认后清空本场测试成绩，再按新规则重新录分。旧分数在清空前不会自动更改。</Alert>}
-      {scoringType === 'routine' && Object.values(results).some(result => result && result.details?.scoringType !== 'routine') && <Alert severity="warning" sx={{ mb: 2 }}>本场有旧版蹦床操成绩。旧成绩不会自动转换或覆盖；请先备份并核对，确认可以清空后再使用五项计分。</Alert>}
+      {scoringType === 'routine' && Object.values(results).some(hasLegacyRoutineScore) && <Alert severity="warning" sx={{ mb: 2 }}>本场有旧版蹦床操成绩。旧成绩不会自动转换或覆盖；请先备份并核对，确认可以清空后再使用七项平均计分。</Alert>}
       {scoringType && !isChiefOrAdmin && allowedIndex < 0 && <Alert severity="warning" sx={{ mb: 2 }}>您的蹦床裁判岗位未分配或不适用于当前项目，请联系管理员核对。</Alert>}
       {checkInSummary.not_checked > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }} className="no-print">
@@ -1260,7 +1255,7 @@ const CompetitionScoreEntryPage = () => {
             {schedule?.rankingGroupId && <Alert severity="info" sx={{ mb: 2 }}>本场仅录入分配到当前批次的队伍。项目总排名汇总所有场地已确认成绩，其他场地成绩确认后自动更新。</Alert>}
             {scoringType && <Alert severity="info" sx={{ mb: 2 }}>{scoringType === 'large'
               ? '大网：每套得分为 E1–E4 去掉一个最高分和一个最低分后，剩余两项加 D分难度、T分位移、H分高度，再减裁判长扣分；两套得分相加。'
-              : scoringType === 'routine' ? '蹦床操：E1完成＋E2完成＋A1艺术＋A2艺术＋D分难度－裁判长扣分。'
+              : scoringType === 'routine' ? '蹦床操：（E1完成＋E2完成＋E3完成）÷3＋（A1艺术＋A2艺术＋A3艺术）÷3＋D分难度－裁判长扣分。'
               : '小网：E1＋E2－裁判长扣分。'}扣分请输入非负数。</Alert>}
             {/* Print Header - Visible only in print */}
             <Box sx={{ display: 'none', '@media print': { display: 'block', mb: 3, textAlign: 'center' } }}>

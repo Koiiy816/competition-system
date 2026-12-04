@@ -156,6 +156,7 @@ const ParticipantsPage = ({ myRegistrations = false }) => {
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [totalCount, setTotalCount] = useState(0);
   const [uniqueParticipantCount, setUniqueParticipantCount] = useState(0);
+  const [unlinkedRegistrationCount, setUnlinkedRegistrationCount] = useState(0);
 
   // 对话框状态
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -1229,7 +1230,8 @@ const ParticipantsPage = ({ myRegistrations = false }) => {
       const response = await participantService.getParticipants(competitionId, params);
       setParticipants(response.data);
       setTotalCount(response.total || 0);
-      setUniqueParticipantCount(response.uniqueParticipantTotal || response.total || 0);
+      setUniqueParticipantCount(response.uniqueParticipantTotal ?? 0);
+      setUnlinkedRegistrationCount(response.unlinkedRegistrationTotal ?? 0);
 
       // 如果按项目分组或按单位分组页签打开，刷新分组列表
       const isEventGroupTab = canViewParticipants && tabValue === 1;
@@ -1362,18 +1364,21 @@ const ParticipantsPage = ({ myRegistrations = false }) => {
           const response = await participantService.getParticipants(filters.competitionId, params);
           setParticipants(response.data);
           setTotalCount(response.total || 0);
-          setUniqueParticipantCount(response.uniqueParticipantTotal || response.total || 0);
+          setUniqueParticipantCount(response.uniqueParticipantTotal ?? 0);
+          setUnlinkedRegistrationCount(response.unlinkedRegistrationTotal ?? 0);
         } else if (competitions.length > 0) {
           // 获取第一个比赛的参赛者
           const response = await participantService.getParticipants(competitions[0]._id, params);
           setParticipants(response.data);
           setTotalCount(response.total || 0);
-          setUniqueParticipantCount(response.uniqueParticipantTotal || response.total || 0);
+          setUniqueParticipantCount(response.uniqueParticipantTotal ?? 0);
+          setUnlinkedRegistrationCount(response.unlinkedRegistrationTotal ?? 0);
           setFilters(prev => ({ ...prev, competitionId: competitions[0]._id }));
         } else {
           setParticipants([]);
           setTotalCount(0);
           setUniqueParticipantCount(0);
+          setUnlinkedRegistrationCount(0);
         }
       } catch (error) {
         setError(error.message || '获取参赛者列表失败');
@@ -2345,7 +2350,8 @@ const ParticipantsPage = ({ myRegistrations = false }) => {
         <TabPanel value={tabValue} index={0}>
           <Box sx={{ mb: 2, display: 'flex', alignItems: 'center' }}>
             <Typography variant="h6" color="primary">
-              报名项目数: {totalCount}　｜　去重后参赛选手数: {uniqueParticipantCount}
+              报名项目数: {totalCount}　｜　{unlinkedRegistrationCount ? '已关联参赛选手数' : '去重后参赛选手数'}: {uniqueParticipantCount}
+              {unlinkedRegistrationCount > 0 && `　｜　待关联报名记录: ${unlinkedRegistrationCount}`}
             </Typography>
           </Box>
           {/* 搜索和过滤 */}

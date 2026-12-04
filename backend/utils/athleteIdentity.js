@@ -16,6 +16,7 @@ async function canonicalIdentity(identity) {
 }
 const verifyDetails = async (identity, data, allowRegistrationSnapshot = false) => {
   if (identity.name !== normalized(data.name) ||
+      (identity.gender && data.gender && identity.gender !== data.gender) ||
       (identity.birthDate && dateOnly(identity.birthDate) !== dateOnly(data.birthDate)) ||
       (identity.idCard && normalized(identity.idCard).toUpperCase() !== normalized(data.idCard).toUpperCase())) {
     // 管理员已确认合并的历史记录可保留原证件资料，仅信任数据库读出的原报名快照。
@@ -33,7 +34,7 @@ const verifyDetails = async (identity, data, allowRegistrationSnapshot = false) 
 async function resolveAthleteNumber(data, user, { allowRegistrationSnapshot = false } = {}) {
   const number = data.athleteNumber;
   if (number !== undefined && typeof number !== 'string') fail('参赛者编号必须为字符串');
-  const schoolName = String(data.schoolName || '').trim();
+  const schoolName = String(data.schoolName || data.teamName || user?.profile?.organization || '个人').trim();
   const name = String(data.name || '').trim();
   if (!schoolName || !name) fail('分配参赛者编号需要姓名和所属单位');
   if (number?.trim()) {
