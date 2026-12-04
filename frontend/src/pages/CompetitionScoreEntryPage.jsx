@@ -15,7 +15,7 @@ import competitionService from '../services/competitionService';
 import scheduleService from '../services/scheduleService';
 import resultService from '../services/resultService';
 import { sortScoreNavigation, scorePagePath } from '../utils/combinedRunSort';
-import { trampolineGenderGroup } from '../utils/trampolineResultGrouping';
+import { trampolineGenderGroup, usesMixedGenderLargeRanking } from '../utils/trampolineResultGrouping';
 import { useAuth } from '../contexts/AuthContext';
 import PrintPreviewModal from '../components/PrintPreviewModal';
 import { calculateDivingDiveScore } from '../utils/divingScoring';
@@ -1099,7 +1099,7 @@ const CompetitionScoreEntryPage = () => {
         ranks[item.id] = '-';
         return;
       }
-      const group = scoringType === 'large' ? item.gender : 'all';
+      const group = scoringType === 'large' && !usesMixedGenderLargeRanking(competition, schedule?.name) ? item.gender : 'all';
       const state = rankStates.get(group) || { count: 0, rank: 0, score: null };
       state.count += 1;
       if (state.score !== item.score || strength) state.rank = state.count;
@@ -1116,7 +1116,7 @@ const CompetitionScoreEntryPage = () => {
     });
 
     return ranks;
-  }, [participants, results, schedule, scoringType]);
+  }, [participants, results, schedule, scoringType, competition]);
 
   const isSynchronizedDiving = schedule?.scoringMode === 'diving' && schedule?.divingFormat === 'synchronized';
   const scoringParticipants = isSynchronizedDiving

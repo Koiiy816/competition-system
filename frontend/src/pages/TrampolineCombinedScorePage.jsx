@@ -8,7 +8,7 @@ import resultService from '../services/resultService';
 import competitionService from '../services/competitionService';
 import { useAuth } from '../contexts/AuthContext';
 import { getTrampolineJudgeIndex, getTrampolineScoringOptions, hasLegacyLargeScore } from '../utils/trampolineRegistration';
-import { trampolineGenderGroup } from '../utils/trampolineResultGrouping';
+import { trampolineGenderGroup, usesMixedGenderLargeRanking, getLargeTrampolineRank } from '../utils/trampolineResultGrouping';
 import { sortScoreNavigation, scorePagePath } from '../utils/combinedRunSort';
 import { getCombinedRunOrder } from '../utils/trampolineCombinedRunRoster';
 
@@ -94,7 +94,7 @@ export default function TrampolineCombinedScorePage() {
         {chief && <Button variant="contained" onClick={toggleStatus}>{run.status === 'completed' ? '恢复本合并场次' : '结束本合并场次'}</Button>}
       </Box>
       <Typography sx={{ mb: 2 }}>{run.scheduleDate} {run.timeSlot} {run.exactTime} · {run.court}</Typography>
-      <Alert severity="info" sx={{ mb: 2 }}>按下列顺序连续打分，每位选手的成绩保存到其原年龄组。成绩和奖项按年龄及性别分开计算。</Alert>
+      <Alert severity="info" sx={{ mb: 2 }}>按下列顺序连续打分，每位选手的成绩保存到其原年龄组。{usesMixedGenderLargeRanking(competition, groups[0]?.schedule?.name) ? '男子、女子分场上场，同年龄组男女共同排名和计算奖项。' : '成绩和奖项按年龄及性别分开计算。'}</Alert>
       <Box sx={{ minWidth: 0 }}>{displayGroups.map((group, groupIndex) => <Box key={`${group.schedule._id}-${groupIndex}`} component="section" sx={{ mb: 2, minWidth: 0 }}>
         <Typography variant="h6" sx={{ bgcolor: '#e3f2fd', p: 1.5, mb: 1, borderRadius: 1, overflowWrap: 'anywhere' }}>{group.schedule.name} · {run.gender === 'male' ? '男子' : '女子'}</Typography>
         {group.participants.map(participant => {
@@ -102,7 +102,7 @@ export default function TrampolineCombinedScorePage() {
           const status = participant.checkInStatus || (participant.isCheckedIn ? 'checked' : 'not_checked');
           const score = Number(result?.score || 0);
           const eligible = status === 'checked' && canRankResult(result) && result?.status === 'verified' && score > 0 && !result?.details?.isAbsent && !participant.isTest;
-          const rank = eligible ? 1 + group.scores.filter(row => canRankResult(row) && row.status === 'verified' && !row.details?.isAbsent && !row.participant?.isTest && trampolineGenderGroup(row.participant?.gender) === trampolineGenderGroup(participant.gender) && Number(row.score) > score).length : '-';
+          const rank = eligible ? getLargeTrampolineRank(group.scores.filter(canRankResult), score, participant.gender, competition, group.schedule.name) : '-';
           return <LargeTrampolineScoreRows key={participant._id} cardLayout participant={participant} initialResult={result} scheduleStatus={run.status === 'completed' ? 'completed' : group.schedule.status}
             canEdit onSave={(pid, data) => save(group.schedule._id, pid, data)} onCheckIn={(p, s) => checkIn(group.schedule._id, p, s)} canCheckIn={run.status !== 'completed'}
             isCheckInUpdating={updating === participant._id} index={index} displayNameContent={participant.name || participant.user?.name || '未知'}

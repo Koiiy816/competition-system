@@ -19,7 +19,7 @@ export function combinedRunAsSchedule(run, schedules) {
     const roster = new Map((schedule.participants || []).map(person => [String(person._id), person]));
       const person = roster.get(String(entry.participant));
       if (!person) throw new Error(`“${run.name}”的名单已变更，请先核对场次`);
-      participants.push({ ...person, combinedAgeGroup: schedule.name });
+      participants.push({ ...person, combinedAgeGroup: schedule.name, combinedSourceScheduleId: String(schedule._id) });
   }
   return { ...run, isCombinedRun: true, participants };
 }

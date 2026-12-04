@@ -24,12 +24,38 @@ import PersonSearchIcon from '@mui/icons-material/PersonSearch';
 import scheduleService from '../services/scheduleService';
 import { compareCourts } from '../utils/courtSort';
 import { sortSchedulesWithCombinedRuns } from '../utils/combinedRunSort';
+import { combinedRunAsSchedule } from '../utils/trampolineCombinedRunRoster';
 
 const normalizeCheckInStatus = (participant) => {
   if (!participant) return 'not_checked';
   if (['not_checked', 'checked', 'absent'].includes(participant.checkInStatus)) return participant.checkInStatus;
   return participant.isCheckedIn ? 'checked' : 'not_checked';
 };
+
+const checkInStatusOf = (participant) => {
+  if (!participant?.isVirtualTeam || !Array.isArray(participant.teamMembers) || participant.teamMembers.length === 0) {
+    return normalizeCheckInStatus(participant);
+  }
+  const statuses = participant.teamMembers.map(normalizeCheckInStatus);
+  if (statuses.every((status) => status === 'checked')) return 'checked';
+  if (statuses.every((status) => status === 'absent')) return 'absent';
+  if (statuses.every((status) => status === 'not_checked')) return 'not_checked';
+  return 'mixed';
+};
+
+const getScheduleCheckInMeta = (schedule) => {
+  const participants = schedule?.participants || [];
+  if (!participants.length) return { label: '暂无名单', detail: '0 人/队', bgcolor: '#f5f5f5', borderColor: '#bdbdbd', color: '#616161', badgeColor: '#757575' };
+  const statuses = participants.map(checkInStatusOf);
+  const finished = statuses.filter((status) => status === 'checked' || status === 'absent').length;
+  if (finished === participants.length) return { label: '检录完成', detail: `已处理 ${finished}/${participants.length}`, bgcolor: '#e8f5e9', borderColor: '#81c784', color: '#2e7d32', badgeColor: '#2e7d32' };
+  if (finished > 0 || statuses.includes('mixed')) return { label: '检录中', detail: `已处理 ${finished}/${participants.length}`, bgcolor: '#fff3e0', borderColor: '#ffb74d', color: '#e65100', badgeColor: '#ef6c00' };
+  return { label: '待检录', detail: `待处理 ${participants.length} 人/队`, bgcolor: '#f1f5f9', borderColor: '#90a4ae', color: '#455a64', badgeColor: '#607d8b' };
+};
+
+const checkInPagePath = (competitionId, schedule) => schedule?.isCombinedRun
+  ? `/competitions/${competitionId}/check-in/combined/${schedule._id}`
+  : `/competitions/${competitionId}/check-in/${schedule._id}`;
 
 const CompetitionCheckInPage = () => {
   const { id } = useParams();
@@ -62,8 +88,19 @@ const CompetitionCheckInPage = () => {
   useEffect(() => {
     const fetchSchedules = async () => {
       try {
-        const res = await scheduleService.getSchedules(id, { limit: 1000 });
-        setSchedules(res.data || []);
+        const [scheduleResponse, combinedRunsResponse] = await Promise.all([
+          scheduleService.getSchedules(id, { limit: 1000 }),
+          scheduleService.listTrampolineCombinedRuns(id)
+        ]);
+        const rawSchedules = scheduleResponse.data || [];
+        const combinedRuns = combinedRunsResponse.data || [];
+        const combinedScheduleIds = new Set(combinedRuns.flatMap((run) => (run.groups || []).map((group) => String(group.schedule))));
+        const combinedSchedules = combinedRuns.map((run) => ({
+          ...combinedRunAsSchedule(run, rawSchedules),
+          isCombinedRun: true
+        }));
+        // 已进入合并场次的原项目没有自己的场地信息，检录页只展示合并场次卡片，避免漏项或重复检录。
+        setSchedules([...rawSchedules.filter((schedule) => !combinedScheduleIds.has(String(schedule._id))), ...combinedSchedules]);
       } catch (err) {
         setError(err.message || '加载赛程失败');
       } finally {
@@ -216,7 +253,13 @@ const CompetitionCheckInPage = () => {
                   const hasAnySchedule = visibleSchedules.some(s => s.scheduleDate === date && s.timeSlot === slot);
                   if (!hasAnySchedule) return null;
                   const cellSchedules = visibleSchedules.filter(s => s.scheduleDate === date && s.timeSlot === slot);
-                  return <TableRow key={slot}><TableCell sx={{ borderRight: '1px solid #e0e0e0', fontWeight: 'bold', bgcolor: '#fafafa' }}>{slot}</TableCell><TableCell align="center" sx={{ verticalAlign: 'top' }}><Box sx={{ minHeight: '80px', p: 1 }}>{cellSchedules.map((s, index) => <Paper key={s._id} elevation={1} onClick={() => navigate(`/competitions/${id}/check-in/${s._id}`)} sx={{ p: 1.5, mb: 1.5, bgcolor: '#e8f5e9', border: '1px solid #81c784', cursor: 'pointer', transition: '0.2s', '&:hover': { bgcolor: '#c8e6c9', transform: 'translateY(-2px)', boxShadow: 3 } }}><Typography variant="body2" sx={{ fontWeight: 'bold', color: '#2e7d32', textAlign: 'left' }}><span style={{ display: 'inline-block', backgroundColor: '#2e7d32', color: 'white', borderRadius: '4px', padding: '1px 6px', marginRight: '6px', fontSize: '0.85em' }}>{index + 1}</span>{s.name}</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'left' }}>{s.participants?.length > 0 && s.participants[0].isVirtualTeam ? `${s.participants.length}队 ${s.participants.reduce((acc, p) => acc + (p.teamMembers ? p.teamMembers.length : 0), 0)}人` : `${s.participants?.length || 0}人`}</Typography></Paper>)}</Box></TableCell></TableRow>;
+                  return <TableRow key={slot}><TableCell sx={{ borderRight: '1px solid #e0e0e0', fontWeight: 'bold', bgcolor: '#fafafa' }}>{slot}</TableCell><TableCell align="center" sx={{ verticalAlign: 'top' }}><Box sx={{ minHeight: '80px', p: 1 }}>{cellSchedules.map((s, index) => {
+                    const checkInMeta = getScheduleCheckInMeta(s);
+                    const participantSummary = s.participants?.length > 0 && s.participants[0].isVirtualTeam
+                      ? `${s.participants.length}队 ${s.participants.reduce((acc, p) => acc + (p.teamMembers ? p.teamMembers.length : 0), 0)}人`
+                      : `${s.participants?.length || 0}人`;
+                    return <Paper key={s._id} elevation={1} onClick={() => navigate(checkInPagePath(id, s))} sx={{ p: 1.5, mb: 1.5, bgcolor: checkInMeta.bgcolor, border: `1px solid ${checkInMeta.borderColor}`, cursor: 'pointer', transition: '0.2s', '&:hover': { filter: 'brightness(.97)', transform: 'translateY(-2px)', boxShadow: 3 } }}><Typography variant="body2" sx={{ fontWeight: 'bold', color: checkInMeta.color, textAlign: 'left' }}><span style={{ display: 'inline-block', backgroundColor: checkInMeta.badgeColor, color: 'white', borderRadius: '4px', padding: '1px 6px', marginRight: '6px', fontSize: '0.85em' }}>{index + 1}</span>{s.isCombinedRun ? `${s.name}（合并场次）` : s.name}</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'left' }}>{participantSummary} · {checkInMeta.label}（{checkInMeta.detail}）</Typography></Paper>;
+                  })}</Box></TableCell></TableRow>;
                 })}</TableBody></Table>
               </TableContainer>
             </Box>

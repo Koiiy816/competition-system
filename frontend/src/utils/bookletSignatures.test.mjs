@@ -158,8 +158,13 @@ test('赛事专区属性优先于旧类型，武术奖项表、跳水及蹦床�
     [{ type: '武术' }, '武术'], [{ sportType: 'diving' }, '跳水'], [{ sportType: 'trampoline' }, '蹦床']
   ]) {
     const tree = render({ competition: { name: '赛事', ...competition } });
-    const meta = tree.find(node => node.props.className === 'report-meta');
-    assert.equal(meta.props.children[0].props.children, label);
+    if (competition.sportType === 'trampoline') {
+      assert.ok(tree.some(node => node.props.className === 'report-subtitle' && textOf(node) === '成绩公告'));
+      assert.equal(tree.filter(node => node.props.className === 'report-meta').length, 0);
+    } else {
+      const meta = tree.find(node => node.props.className === 'report-meta');
+      assert.equal(meta.props.children[0].props.children, label);
+    }
     if (competition.awardRules) assert.ok(tree.some(node => node.props.align === 'center' && textOf(node) === '奖项'));
   }
 });
@@ -197,3 +202,4 @@ test('无效签名文件不替换原图，不进入读取状态，损坏存储�
   assert.equal(readers.length, 0);
   assert.ok(render().some(node => node.props.severity === 'error' && textOf(node).includes('图片格式')));
 });
+

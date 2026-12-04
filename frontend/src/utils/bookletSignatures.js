@@ -1,7 +1,7 @@
 import { createRequestKey } from './requestKey.js';
 
 export const BOOKLET_SIGNATURES_KEY = 'results_booklet_signature_groups_v1';
-export const newSignatureSlot = () => ({ id: createRequestKey(), image: '' });
+export const newSignatureSlot = () => ({ id: createRequestKey(), name: '', image: '' });
 export const newSignatureGroup = (label = '') => ({ id: createRequestKey(), label, slots: [newSignatureSlot()] });
 
 export const loadBookletSignatures = () => {
@@ -9,7 +9,15 @@ export const loadBookletSignatures = () => {
     const saved = JSON.parse(localStorage.getItem(BOOKLET_SIGNATURES_KEY) || 'null');
     if (Array.isArray(saved) && saved.every(group => typeof group?.id === 'string'
       && typeof group.label === 'string' && Array.isArray(group.slots)
-      && group.slots.every(slot => typeof slot?.id === 'string' && typeof slot.image === 'string'))) return saved;
+      && group.slots.every(slot => typeof slot?.id === 'string' && typeof slot.image === 'string'
+        && (slot.name === undefined || typeof slot.name === 'string')))) {
+      // Existing browser settings had only an image.  Normalize them once so
+      // old signatures continue to work while names become available.
+      return saved.map(group => ({
+        ...group,
+        slots: group.slots.map(slot => ({ ...slot, name: typeof slot.name === 'string' ? slot.name : '' }))
+      }));
+    }
   } catch {
     // Read the previous fixed signature fields when no valid custom format exists.
   }
