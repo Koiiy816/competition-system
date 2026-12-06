@@ -9,7 +9,7 @@ import competitionService from '../services/competitionService';
 import { compareDivingEntries } from '../utils/divingAwards';
 import { getWushuFloorAwardLevel, isWushuFloorAwardCompetition, usesPrizeLevelAwards } from '../utils/awardRules';
 import { isTrampolineCompetition } from '../utils/competitionType';
-import { getTrampolineRoutineAward, isTrampolineRoutineSchedule } from '../utils/trampolineAwards';
+import { isTrampolineRoutineSchedule } from '../utils/trampolineAwards';
 
 const REFRESH_INTERVAL = 2000;
 const DISPLAYED_RANKS = 6;
@@ -19,6 +19,7 @@ const AUTO_SCROLL_START_PAUSE = 3000;
 const AUTO_SCROLL_END_PAUSE = 5000;
 const AUTO_SCROLL_STEP_INTERVAL = 2500;
 const SCOREBOARD_COLUMNS = { xs: '86px minmax(150px, 1.25fr) minmax(120px, .9fr) 100px', md: '120px minmax(250px, 1.45fr) minmax(180px, 1fr) 155px' };
+const TRAMPOLINE_SCOREBOARD_COLUMNS = { xs: 'minmax(150px, 1.25fr) minmax(120px, .9fr) 100px', md: 'minmax(250px, 1.45fr) minmax(180px, 1fr) 155px' };
 const rowsOf = (payload) => Array.isArray(payload) ? payload : (Array.isArray(payload?.data) ? payload.data : []);
 const idOf = (value) => !value ? '' : (typeof value === 'object' ? String(value._id || value.id || '') : String(value));
 const timestamp = (value) => { const number = new Date(value || 0).getTime(); return Number.isFinite(number) ? number : 0; };
@@ -322,9 +323,12 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
   const activeSubgroup = panel.subgroups?.[activeSubgroupIndex] || panel.subgroups?.[0] || { rows: panel.rows, schedule: panel.schedule, isDiving: panel.isDiving, publishedRound: panel.publishedRound, subgroupName: panel.subgroupName };
   const displayLimit = activeSubgroup.isDiving ? DIVING_DISPLAYED_RANKS : DISPLAYED_RANKS;
   const routineProject = panel.isTrampoline && isTrampolineRoutineSchedule(activeSubgroup.schedule?.rankingGroupName || activeSubgroup.schedule?.eventName || activeSubgroup.schedule?.name);
-  const usePrizeLevels = (routineProject || showPrizeLevels) && !activeSubgroup.isDiving;
+  // 蹦床大屏统一只显示姓名、代表队/学校和最终得分，不展示名次或奖项。
+  const trampolineScoreboard = panel.isTrampoline;
+  const scoreboardColumns = trampolineScoreboard ? TRAMPOLINE_SCOREBOARD_COLUMNS : SCOREBOARD_COLUMNS;
+  const usePrizeLevels = !trampolineScoreboard && showPrizeLevels && !activeSubgroup.isDiving;
   // 武术等常规项目保留原本“最多前八名”的范围，但每屏只展示六人，剩余名次自动滚动。
-  const displayRows = activeSubgroup.isDiving ? activeSubgroup.rows : (usePrizeLevels ? activeSubgroup.rows : activeSubgroup.rows.slice(0, STANDARD_RANK_LIMIT));
+  const displayRows = trampolineScoreboard || activeSubgroup.isDiving || usePrizeLevels ? activeSubgroup.rows : activeSubgroup.rows.slice(0, STANDARD_RANK_LIMIT);
   const shouldAutoScroll = displayRows.length > displayLimit;
   const shouldRotateSubgroups = Boolean(activeSubgroup.isDiving && (panel.subgroups?.length || 0) > 1);
   const prominentRows = singlePanel && fullScreen;
@@ -384,8 +388,8 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
       {activeSubgroup.schedule && <Typography sx={{ color: '#9ec5ff', fontSize: activeSubgroup.isDiving ? 21 : 16, fontWeight: activeSubgroup.isDiving ? 800 : 400 }}>{activeSubgroup.isDiving ? `${activeSubgroup.subgroupName ? `${activeSubgroup.subgroupName} · ` : ''}已确认累计成绩 · 最高第 ${activeSubgroup.publishedRound} 轮` : (activeSubgroup.schedule.period || '比赛时段未设置')}</Typography>}
     </Box>
     {displayRows.length ? <Box sx={{ minHeight: prominentRows ? 'calc(100vh - 285px)' : undefined }}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: SCOREBOARD_COLUMNS, columnGap: { xs: 1, md: 3 }, px: 2, py: panel.isDiving ? 1 : 1.5, bgcolor: '#152b45', color: '#9ec5ff', fontWeight: 800, fontSize: { xs: 15, md: panel.isDiving ? 24 : 18 } }}>
-        {usePrizeLevels ? <span>奖项</span> : <span>排名</span>}<span>{routineProject || panel.isTrampoline ? '姓名' : (activeSubgroup.isDiving ? '姓名／双人组合' : '运动员 / 队伍')}</span><span>{routineProject || panel.isTrampoline ? '代表队/学校' : '单位'}</span><span style={{ textAlign: 'right' }}>{routineProject || panel.isTrampoline ? '最终得分' : (activeSubgroup.isDiving ? '累计实得分' : '分数')}</span>
+      <Box sx={{ display: 'grid', gridTemplateColumns: scoreboardColumns, columnGap: { xs: 1, md: 3 }, px: 2, py: panel.isDiving ? 1 : 1.5, bgcolor: '#152b45', color: '#9ec5ff', fontWeight: 800, fontSize: { xs: 15, md: panel.isDiving ? 24 : 18 } }}>
+        {!trampolineScoreboard && (usePrizeLevels ? <span>奖项</span> : <span>排名</span>)}<span>{routineProject || panel.isTrampoline ? '姓名' : (activeSubgroup.isDiving ? '姓名／双人组合' : '运动员 / 队伍')}</span><span>{routineProject || panel.isTrampoline ? '代表队/学校' : '单位'}</span><span style={{ textAlign: 'right' }}>{routineProject || panel.isTrampoline ? '最终得分' : (activeSubgroup.isDiving ? '累计实得分' : '分数')}</span>
       </Box>
       <Box key={windowStart} sx={{ animation: shouldAutoScroll ? 'live-scoreboard-window-in .42s ease-out' : 'none', '@keyframes live-scoreboard-window-in': { from: { opacity: .55, transform: 'translateY(24px)' }, to: { opacity: 1, transform: 'translateY(0)' } } }}>
       {visibleRows.map((result, index) => {
@@ -396,9 +400,7 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
         const savedRank = Number(result.rank);
         const displayRank = activeSubgroup.isDiving ? absoluteIndex + 1 : (Number.isFinite(savedRank) && savedRank > 0 ? savedRank : absoluteIndex + 1);
         const completedCount = activeSubgroup.rows.filter((row) => !row.details?.isAbsent).length;
-        const awardLevel = routineProject
-          ? (result.awardLevel || getTrampolineRoutineAward(displayRank, completedCount) || '—')
-          : isWushuFloorAwardCompetition(competition)
+        const awardLevel = isWushuFloorAwardCompetition(competition)
           ? (getWushuFloorAwardLevel(displayRank, completedCount, activeSubgroup.schedule?.rankingGroupName || activeSubgroup.schedule?.eventName || activeSubgroup.schedule?.name) || '—')
           : (() => {
             const firstPrizeLimit = Math.max(1, Math.ceil(completedCount * 0.3));
@@ -406,8 +408,8 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
             return absoluteIndex + 1 <= firstPrizeLimit ? '一等奖' : (absoluteIndex + 1 <= secondPrizeLimit ? '二等奖' : '三等奖');
           })();
         const awardColor = /金奖|一等奖/.test(awardLevel) ? '#f7c948' : (/银奖|二等奖/.test(awardLevel) ? '#9ec5ff' : '#d7a86e');
-        return <Box key={result._id || `${index}-${idOf(participant)}`} sx={{ display: 'grid', gridTemplateColumns: SCOREBOARD_COLUMNS, columnGap: { xs: 1, md: 3 }, alignItems: 'center', px: { xs: 1.25, md: 2 }, py: activeSubgroup.isDiving ? 1.35 : 1.15, minHeight: activeSubgroup.isDiving ? 104 : (prominentRows ? singlePanelRowHeight : 86), borderTop: '1px solid #203b58', bgcolor: absoluteIndex % 2 ? '#0d2035' : '#0a192b' }}>
-          <Box sx={{ color: usePrizeLevels ? awardColor : (displayRank <= 3 ? '#f7c948' : '#c7d2df'), fontWeight: 900, fontSize: { xs: 24, md: activeSubgroup.isDiving ? 42 : (prominentRows ? 34 : 29) } }}>{usePrizeLevels ? awardLevel : displayRank}</Box>
+        return <Box key={result._id || `${index}-${idOf(participant)}`} sx={{ display: 'grid', gridTemplateColumns: scoreboardColumns, columnGap: { xs: 1, md: 3 }, alignItems: 'center', px: { xs: 1.25, md: 2 }, py: activeSubgroup.isDiving ? 1.35 : 1.15, minHeight: activeSubgroup.isDiving ? 104 : (prominentRows ? singlePanelRowHeight : 86), borderTop: '1px solid #203b58', bgcolor: absoluteIndex % 2 ? '#0d2035' : '#0a192b' }}>
+          {!trampolineScoreboard && <Box sx={{ color: usePrizeLevels ? awardColor : (displayRank <= 3 ? '#f7c948' : '#c7d2df'), fontWeight: 900, fontSize: { xs: 24, md: activeSubgroup.isDiving ? 42 : (prominentRows ? 34 : 29) } }}>{usePrizeLevels ? awardLevel : displayRank}</Box>}
           <Box>
             {routineProject
               ? routineMemberRows(participant).map((members, lineIndex) => <Box key={`${members.join('-')}-${lineIndex}`} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', fontSize: { xs: 15, md: prominentRows ? 24 : 19 }, fontWeight: 800, color: '#f7d76a', lineHeight: 1.45 }}>
