@@ -122,7 +122,7 @@ test('单位更换大小网项目按生日同步目标组别，不保留原项�
   x.stub(Lock, 'findOneAndUpdate', async () => ({}));
   x.stub(Lock, 'deleteOne', async () => ({}));
   x.stub(Participant, 'find', () => ({ select() { return this; }, lean: async () => [] }));
-  Object.assign(x.competition, require('../data/trampoline2026').buildTrampolineCompetition('admin'), { _id: 'match' });
+  Object.assign(x.competition, require('../data/trampoline2026').buildTrampolineCompetition('admin'), { _id: 'match', registrationDeadline: new Date(Date.now() + 86400000) });
   Object.assign(x.row, { event: '大网U8组蹦床个人', ageGroup: '大网U8组', grade: '大网U8组', birthDate: new Date('2019-06-01') });
   delete x.row.athleteNumber;
   delete x.req.body.athleteNumber;
