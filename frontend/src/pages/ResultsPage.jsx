@@ -2234,7 +2234,7 @@ const ResultsPage = () => {
                 <Paper sx={{ mb: 3, overflow: 'hidden' }}>
                   <Box sx={{ px: 2, py: 1.5, bgcolor: 'primary.main', color: 'primary.contrastText' }}>
                     <Typography variant="h6">{isTrampolineCompetition(selectedCompetitionForDisplay) ? '代表队/学校获奖统计' : (isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? '代表队奖项统计' : '代表队/学校金银铜统计')}</Typography>
-                    <Typography variant="body2">{isTrampolineCompetition(selectedCompetitionForDisplay) ? '个人项目按前八名统计；蹦床操按特等奖30%、一等奖30%、二等奖40%统计。同分并列，后续名次顺延。' : (isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? '个人项目按金、银、铜奖统计；集体项目按一等奖、二等奖统计。奖项名额按正雷杯规则四舍五入，最后一档覆盖其余全部完赛对象。' : '按各单项名次第一、第二、第三统计；双人/混双按获奖组合数列示，可自行换算实体奖牌数量。')}</Typography>
+                    <Typography variant="body2">{isTrampolineCompetition(selectedCompetitionForDisplay) ? '个人项目按前八名统计；蹦床操按累计比例向下取整：前30%为特等奖，前60%的剩余队伍为一等奖，其余列为二等奖；3队小组按名次分别保底颁发特等奖、一等奖、二等奖。同分并列，后续名次顺延。' : (isWushuFloorAwardCompetition(selectedCompetitionForDisplay) ? '个人项目按金、银、铜奖统计；集体项目按一等奖、二等奖统计。奖项名额按正雷杯规则四舍五入，最后一档覆盖其余全部完赛对象。' : '按各单项名次第一、第二、第三统计；双人/混双按获奖组合数列示，可自行换算实体奖牌数量。')}</Typography>
                   </Box>
                   <Table size="small" aria-label="代表队学校金银铜统计表">
                     <TableHead>
