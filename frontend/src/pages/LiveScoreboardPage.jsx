@@ -1,5 +1,5 @@
 import { canRankResult } from '../utils/checkInStatus';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Box, Button, Chip, CircularProgress, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import { ArrowBack, Fullscreen, FullscreenExit, Refresh } from '@mui/icons-material';
@@ -13,13 +13,13 @@ import { isTrampolineRoutineSchedule } from '../utils/trampolineAwards';
 
 const REFRESH_INTERVAL = 2000;
 const DISPLAYED_RANKS = 6;
-const STANDARD_RANK_LIMIT = 8;
+const FULLSCREEN_DISPLAYED_RANKS = 5;
 const DIVING_DISPLAYED_RANKS = 6;
 const AUTO_SCROLL_START_PAUSE = 3000;
 const AUTO_SCROLL_END_PAUSE = 5000;
 const AUTO_SCROLL_STEP_INTERVAL = 2500;
-const SCOREBOARD_COLUMNS = { xs: '86px minmax(150px, 1.25fr) minmax(120px, .9fr) 100px', md: '120px minmax(250px, 1.45fr) minmax(180px, 1fr) 155px' };
-const TRAMPOLINE_SCOREBOARD_COLUMNS = { xs: 'minmax(150px, 1.25fr) minmax(120px, .9fr) 100px', md: 'minmax(250px, 1.45fr) minmax(180px, 1fr) 155px' };
+const SCOREBOARD_COLUMNS = '120px minmax(250px, 1.45fr) minmax(180px, 1fr) 155px';
+const TRAMPOLINE_SCOREBOARD_COLUMNS = 'minmax(250px, 1.45fr) minmax(180px, 1fr) 155px';
 const rowsOf = (payload) => Array.isArray(payload) ? payload : (Array.isArray(payload?.data) ? payload.data : []);
 const idOf = (value) => !value ? '' : (typeof value === 'object' ? String(value._id || value.id || '') : String(value));
 const timestamp = (value) => { const number = new Date(value || 0).getTime(); return Number.isFinite(number) ? number : 0; };
@@ -89,6 +89,36 @@ const courtOrder = (court) => {
   const names = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
   return /^\d+$/.test(match[1]) ? Number(match[1]) : (names[match[1]] || Number.MAX_SAFE_INTEGER);
 };
+
+// 使用统一设计尺寸，按窗口和内容的实际宽高整体缩放，避免裁切成绩。
+function ScoreboardViewport({ children }) {
+  const viewportRef = useRef(null);
+  const canvasRef = useRef(null);
+  const [fit, setFit] = useState({ scale: 1, width: 1920, height: 1080 });
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const canvas = canvasRef.current;
+    const resize = () => {
+      const width = Math.max(1920, canvas.scrollWidth);
+      const height = Math.max(1080, canvas.offsetHeight, canvas.scrollHeight);
+      const scale = Math.min(viewport.clientWidth / width, viewport.clientHeight / height);
+      setFit((previous) => previous.scale === scale && previous.width === width && previous.height === height
+        ? previous : { scale, width, height });
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(viewport);
+    observer.observe(canvas);
+    resize();
+    return () => observer.disconnect();
+  }, []);
+
+  return <Box ref={viewportRef} sx={{ position: 'fixed', inset: 0, overflow: 'hidden', bgcolor: '#07101f', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <Box sx={{ width: fit.width * fit.scale, height: fit.height * fit.scale, flexShrink: 0 }}>
+      <Box ref={canvasRef} sx={{ width: 1920, minHeight: 1080, transform: `scale(${fit.scale})`, transformOrigin: 'top left' }}>{children}</Box>
+    </Box>
+  </Box>;
+}
 
 export default function LiveScoreboardPage() {
   const { id: competitionId } = useParams();
@@ -285,15 +315,16 @@ export default function LiveScoreboardPage() {
     }
   };
 
-  if (loading) return <Box sx={{ minHeight: '100vh', bgcolor: '#07101f', display: 'grid', placeItems: 'center' }}><CircularProgress sx={{ color: '#f7c948' }} /></Box>;
+  if (loading) return <Box sx={{ position: 'fixed', inset: 0, bgcolor: '#07101f', display: 'grid', placeItems: 'center' }}><CircularProgress sx={{ color: '#f7c948' }} /></Box>;
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#07101f', color: '#edf4ff', p: { xs: 1.5, md: 2.5 }, fontFamily: 'Microsoft YaHei, sans-serif' }}>
+    <ScoreboardViewport>
+    <Box sx={{ color: '#edf4ff', p: 2.5, fontFamily: 'Microsoft YaHei, sans-serif' }}>
       <Box sx={{ maxWidth: 1800, mx: 'auto' }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 1.25, minHeight: 38 }}>
-          <Stack direction="row" spacing={{ xs: .5, md: 1 }} alignItems="center" sx={{ minWidth: 0 }}>
-            <Button size="small" startIcon={<ArrowBack sx={{ fontSize: { xs: 15, md: 17 } }} />} onClick={() => navigate('/results')} sx={{ color: '#9ec5ff', minWidth: 0, px: .5, fontSize: { xs: 12, md: 14 }, whiteSpace: 'nowrap' }}>返回成绩管理</Button>
-            <Typography sx={{ color: '#f7c948', fontWeight: 800, fontSize: { xs: 17, md: 22 }, letterSpacing: .5, whiteSpace: 'nowrap' }}>大屏即时成绩</Typography>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+            <Button size="small" startIcon={<ArrowBack sx={{ fontSize: 17 }} />} onClick={() => navigate('/results')} sx={{ color: '#9ec5ff', minWidth: 0, px: .5, fontSize: fullScreen ? 18 : 14, whiteSpace: 'nowrap' }}>返回成绩管理</Button>
+            <Typography sx={{ color: '#f7c948', fontWeight: 800, fontSize: fullScreen ? 32 : 22, letterSpacing: .5, whiteSpace: 'nowrap' }}>大屏即时成绩</Typography>
           </Stack>
           <Stack direction="row" spacing={1}>
             <Tooltip title="立即刷新"><IconButton size="small" onClick={() => load(true)} sx={{ color: '#f7c948' }}><Refresh fontSize="small" /></IconButton></Tooltip>
@@ -301,10 +332,10 @@ export default function LiveScoreboardPage() {
           </Stack>
         </Stack>
         <Stack direction="row" alignItems="center" sx={{ borderTop: '1px solid #24466d', borderBottom: '1px solid #24466d', py: 1, mb: 1.5, minWidth: 0 }}>
-          <Typography noWrap sx={{ fontSize: { xs: 15, md: 19 }, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis' }}>{competition?.name || '比赛即时成绩'}</Typography>
+          <Typography noWrap sx={{ fontSize: fullScreen ? 30 : 19, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis' }}>{competition?.name || '比赛即时成绩'}</Typography>
         </Stack>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-        <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mb: 1.5, gap: 1 }}>
+        <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mb: 1.5, gap: 1, '& .MuiButton-root': { fontSize: fullScreen ? 18 : undefined } }}>
           <Button size="small" variant={selectedCourt === 'all' ? 'contained' : 'outlined'} onClick={() => setSelectedCourt('all')} sx={{ fontWeight: 700 }}>全部场地</Button>
           {panels.map((panel) => <Button size="small" key={panel.court} variant={selectedCourt === panel.court ? 'contained' : 'outlined'} onClick={() => setSelectedCourt(panel.court)} sx={{ fontWeight: 700 }}>{panel.court}</Button>)}
         </Stack>
@@ -314,6 +345,7 @@ export default function LiveScoreboardPage() {
         {!visiblePanels.length && <Box sx={{ py: 12, textAlign: 'center', color: '#93a7bd', fontSize: 26 }}>尚未设置场地或暂时没有成绩</Box>}
       </Box>
     </Box>
+    </ScoreboardViewport>
   );
 }
 
@@ -321,26 +353,26 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
   const rotationKey = (panel.subgroups || []).map((subgroup) => idOf(subgroup.schedule)).join('|');
   const [activeSubgroupIndex, setActiveSubgroupIndex] = useState(0);
   const activeSubgroup = panel.subgroups?.[activeSubgroupIndex] || panel.subgroups?.[0] || { rows: panel.rows, schedule: panel.schedule, isDiving: panel.isDiving, publishedRound: panel.publishedRound, subgroupName: panel.subgroupName };
-  const displayLimit = activeSubgroup.isDiving ? DIVING_DISPLAYED_RANKS : DISPLAYED_RANKS;
+  const displayLimit = fullScreen ? FULLSCREEN_DISPLAYED_RANKS : (activeSubgroup.isDiving ? DIVING_DISPLAYED_RANKS : DISPLAYED_RANKS);
   const routineProject = panel.isTrampoline && isTrampolineRoutineSchedule(activeSubgroup.schedule?.rankingGroupName || activeSubgroup.schedule?.eventName || activeSubgroup.schedule?.name);
   // 蹦床大屏统一只显示姓名、代表队/学校和最终得分，不展示名次或奖项。
   const trampolineScoreboard = panel.isTrampoline;
   const scoreboardColumns = trampolineScoreboard ? TRAMPOLINE_SCOREBOARD_COLUMNS : SCOREBOARD_COLUMNS;
   const usePrizeLevels = !trampolineScoreboard && showPrizeLevels && !activeSubgroup.isDiving;
-  // 武术等常规项目保留原本“最多前八名”的范围，但每屏只展示六人，剩余名次自动滚动。
-  const displayRows = trampolineScoreboard || activeSubgroup.isDiving || usePrizeLevels ? activeSubgroup.rows : activeSubgroup.rows.slice(0, STANDARD_RANK_LIMIT);
+  // 保持选手字号，以固定行数自动滚动展示全部已上屏成绩。
+  const displayRows = activeSubgroup.rows;
   const shouldAutoScroll = displayRows.length > displayLimit;
   const shouldRotateSubgroups = Boolean(activeSubgroup.isDiving && (panel.subgroups?.length || 0) > 1);
-  const prominentRows = singlePanel && fullScreen;
+  const prominentRows = singlePanel;
+  const enlargedRows = fullScreen && singlePanel;
   const [windowStart, setWindowStart] = useState(0);
   const visibleRows = shouldAutoScroll ? displayRows.slice(windowStart, windowStart + displayLimit) : displayRows;
-  // 单场地全屏时，按实际可见的 5 或 6 行均分高度，避免最后留下大块空白。
-  const singlePanelRowHeight = `calc((100vh - 335px) / ${Math.min(Math.max(visibleRows.length, 5), 6)})`;
+  const singlePanelRowHeight = enlargedRows ? 130 : 120;
 
   useEffect(() => {
     setWindowStart(0);
     setActiveSubgroupIndex((index) => index >= (panel.subgroups?.length || 1) ? 0 : index);
-  }, [rotationKey]);
+  }, [rotationKey, displayLimit]);
 
   useEffect(() => {
     const nextSubgroup = () => {
@@ -375,20 +407,20 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
     return () => window.clearTimeout(timer);
   }, [shouldAutoScroll, shouldRotateSubgroups, displayLimit, displayRows.length, activeSubgroupIndex, rotationKey]);
 
-  return <Box sx={{ border: '1px solid #315a84', borderRadius: 3, overflow: 'hidden', bgcolor: '#0c1a2d', boxShadow: '0 12px 30px rgba(0,0,0,.28)', minHeight: prominentRows ? 'calc(100vh - 175px)' : undefined }}>
-    <Box sx={{ position: 'relative', minHeight: { xs: 94, md: 126 }, px: { xs: 2, md: 3 }, py: { xs: 1.5, md: 2 }, pr: { xs: 10, md: 21 }, bgcolor: '#103253', borderBottom: '3px solid #f7c948' }}>
-      <Box component="img" src="/assets/saiyitong-logo-watermark.png" alt="赛易通" sx={{ position: 'absolute', top: { xs: 10, md: 12 }, right: { xs: 12, md: 20 }, width: { xs: 62, md: 118 }, height: { xs: 62, md: 108 }, objectFit: 'contain' }} />
+  return <Box sx={{ border: '1px solid #315a84', borderRadius: 3, overflow: 'hidden', bgcolor: '#0c1a2d', boxShadow: '0 12px 30px rgba(0,0,0,.28)', minHeight: prominentRows ? 880 : undefined }}>
+    <Box sx={{ position: 'relative', minHeight: 126, px: 3, py: 2, pr: 21, bgcolor: '#103253', borderBottom: '3px solid #f7c948' }}>
+      <Box component="img" src="/assets/saiyitong-logo-watermark.png" alt="赛易通" sx={{ position: 'absolute', top: 12, right: 20, width: 118, height: 108, objectFit: 'contain' }} />
       <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-        <Typography sx={{ color: '#f7c948', fontWeight: 800, fontSize: { xs: 13, md: 16 } }}>{panel.court}</Typography>
+        <Typography sx={{ color: '#f7c948', fontWeight: 800, fontSize: fullScreen ? 24 : 16 }}>{panel.court}</Typography>
         <Stack direction="row" spacing={1}>
-          {!panel.isDiving && <Chip label={panel.live ? '正在打分' : '最近成绩'} sx={{ bgcolor: panel.live ? '#1d7f5f' : '#3b5875', color: '#fff', fontWeight: 800, fontSize: 15 }} />}
+          {!panel.isDiving && <Chip label={panel.live ? '正在打分' : '最近成绩'} sx={{ bgcolor: panel.live ? '#1d7f5f' : '#3b5875', color: '#fff', fontWeight: 800, fontSize: fullScreen ? 20 : 15 }} />}
         </Stack>
       </Stack>
-      <Typography sx={{ mt: .5, minHeight: panel.isDiving ? 32 : 44, fontWeight: 900, fontSize: { xs: 20, md: panel.isDiving ? 32 : 26 }, lineHeight: 1.25 }}>{panel.groupName || panel.schedule?.eventName || panel.schedule?.name || '暂无正在进行的项目'}</Typography>
-      {activeSubgroup.schedule && <Typography sx={{ color: '#9ec5ff', fontSize: activeSubgroup.isDiving ? 21 : 16, fontWeight: activeSubgroup.isDiving ? 800 : 400 }}>{activeSubgroup.isDiving ? `${activeSubgroup.subgroupName ? `${activeSubgroup.subgroupName} · ` : ''}已确认累计成绩 · 最高第 ${activeSubgroup.publishedRound} 轮` : (activeSubgroup.schedule.period || '比赛时段未设置')}</Typography>}
+      <Typography sx={{ mt: .5, minHeight: panel.isDiving ? 32 : 44, fontWeight: 900, fontSize: fullScreen ? (panel.isDiving ? 44 : 40) : (panel.isDiving ? 32 : 26), lineHeight: 1.25 }}>{panel.groupName || panel.schedule?.eventName || panel.schedule?.name || '暂无正在进行的项目'}</Typography>
+      {activeSubgroup.schedule && <Typography sx={{ color: '#9ec5ff', fontSize: fullScreen ? (activeSubgroup.isDiving ? 28 : 24) : (activeSubgroup.isDiving ? 21 : 16), fontWeight: activeSubgroup.isDiving ? 800 : 400 }}>{activeSubgroup.isDiving ? `${activeSubgroup.subgroupName ? `${activeSubgroup.subgroupName} · ` : ''}已确认累计成绩 · 最高第 ${activeSubgroup.publishedRound} 轮` : (activeSubgroup.schedule.period || '比赛时段未设置')}</Typography>}
     </Box>
-    {displayRows.length ? <Box sx={{ minHeight: prominentRows ? 'calc(100vh - 285px)' : undefined }}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: scoreboardColumns, columnGap: { xs: 1, md: 3 }, px: 2, py: panel.isDiving ? 1 : 1.5, bgcolor: '#152b45', color: '#9ec5ff', fontWeight: 800, fontSize: { xs: 15, md: panel.isDiving ? 24 : 18 } }}>
+    {displayRows.length ? <Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: scoreboardColumns, columnGap: 3, px: 2, py: panel.isDiving ? 1 : 1.5, bgcolor: '#152b45', color: '#9ec5ff', fontWeight: 800, fontSize: fullScreen ? (panel.isDiving ? 30 : 26) : (panel.isDiving ? 24 : 18) }}>
         {!trampolineScoreboard && (usePrizeLevels ? <span>奖项</span> : <span>排名</span>)}<span>{routineProject || panel.isTrampoline ? '姓名' : (activeSubgroup.isDiving ? '姓名／双人组合' : '运动员 / 队伍')}</span><span>{routineProject || panel.isTrampoline ? '代表队/学校' : '单位'}</span><span style={{ textAlign: 'right' }}>{routineProject || panel.isTrampoline ? '最终得分' : (activeSubgroup.isDiving ? '累计实得分' : '分数')}</span>
       </Box>
       <Box key={windowStart} sx={{ animation: shouldAutoScroll ? 'live-scoreboard-window-in .42s ease-out' : 'none', '@keyframes live-scoreboard-window-in': { from: { opacity: .55, transform: 'translateY(24px)' }, to: { opacity: 1, transform: 'translateY(0)' } } }}>
@@ -408,17 +440,17 @@ function CourtPanel({ panel, competition, showPrizeLevels, singlePanel, fullScre
             return absoluteIndex + 1 <= firstPrizeLimit ? '一等奖' : (absoluteIndex + 1 <= secondPrizeLimit ? '二等奖' : '三等奖');
           })();
         const awardColor = /金奖|一等奖/.test(awardLevel) ? '#f7c948' : (/银奖|二等奖/.test(awardLevel) ? '#9ec5ff' : '#d7a86e');
-        return <Box key={result._id || `${index}-${idOf(participant)}`} sx={{ display: 'grid', gridTemplateColumns: scoreboardColumns, columnGap: { xs: 1, md: 3 }, alignItems: 'center', px: { xs: 1.25, md: 2 }, py: activeSubgroup.isDiving ? 1.35 : 1.15, minHeight: activeSubgroup.isDiving ? 104 : (prominentRows ? singlePanelRowHeight : 86), borderTop: '1px solid #203b58', bgcolor: absoluteIndex % 2 ? '#0d2035' : '#0a192b' }}>
-          {!trampolineScoreboard && <Box sx={{ color: usePrizeLevels ? awardColor : (displayRank <= 3 ? '#f7c948' : '#c7d2df'), fontWeight: 900, fontSize: { xs: 24, md: activeSubgroup.isDiving ? 42 : (prominentRows ? 34 : 29) } }}>{usePrizeLevels ? awardLevel : displayRank}</Box>}
+        return <Box key={result._id || `${index}-${idOf(participant)}`} sx={{ display: 'grid', gridTemplateColumns: scoreboardColumns, columnGap: 3, alignItems: 'center', px: 2, py: activeSubgroup.isDiving ? 1.35 : 1.15, minHeight: enlargedRows ? singlePanelRowHeight : (activeSubgroup.isDiving ? 104 : (prominentRows ? singlePanelRowHeight : 86)), borderTop: '1px solid #203b58', bgcolor: absoluteIndex % 2 ? '#0d2035' : '#0a192b' }}>
+          {!trampolineScoreboard && <Box sx={{ color: usePrizeLevels ? awardColor : (displayRank <= 3 ? '#f7c948' : '#c7d2df'), fontWeight: 900, fontSize: enlargedRows ? (activeSubgroup.isDiving ? 46 : 38) : (activeSubgroup.isDiving ? 42 : (prominentRows ? 34 : 29)) }}>{usePrizeLevels ? awardLevel : displayRank}</Box>}
           <Box>
             {routineProject
-              ? routineMemberRows(participant).map((members, lineIndex) => <Box key={`${members.join('-')}-${lineIndex}`} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', fontSize: { xs: 15, md: prominentRows ? 24 : 19 }, fontWeight: 800, color: '#f7d76a', lineHeight: 1.45 }}>
+              ? routineMemberRows(participant).map((members, lineIndex) => <Box key={`${members.join('-')}-${lineIndex}`} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', fontSize: enlargedRows ? 28 : (prominentRows ? 24 : 19), fontWeight: 800, color: '#f7d76a', lineHeight: 1.45 }}>
                 {members.map((name, memberIndex) => <React.Fragment key={`${name}-${memberIndex}`}><Box component="span" sx={{ whiteSpace: 'nowrap', wordBreak: 'keep-all' }}>{name}</Box>{memberIndex < members.length - 1 && <Box component="span" sx={{ mr: .45 }}>、</Box>}</React.Fragment>)}
               </Box>)
-              : <><Typography sx={{ fontSize: { xs: 19, md: activeSubgroup.isDiving ? 38 : (prominentRows ? 42 : 32) }, fontWeight: 800, color: '#f7d76a' }}>{participantName(participant)}</Typography>{teamMembers && <Typography sx={{ mt: .25, color: '#b8cce3', fontSize: { xs: 13, md: activeSubgroup.isDiving ? 18 : (prominentRows ? 20 : 17) } }}>{teamMembers}</Typography>}</>}
+              : <><Typography sx={{ fontSize: enlargedRows ? 48 : (activeSubgroup.isDiving ? 38 : (prominentRows ? 42 : 32)), fontWeight: 800, color: '#f7d76a' }}>{participantName(participant)}</Typography>{teamMembers && <Typography sx={{ mt: .25, color: '#b8cce3', fontSize: enlargedRows ? 22 : (activeSubgroup.isDiving ? 18 : (prominentRows ? 20 : 17)) }}>{teamMembers}</Typography>}</>}
           </Box>
-          <Typography sx={{ color: '#d6e4f3', fontSize: { xs: 16, md: activeSubgroup.isDiving ? 27 : (prominentRows ? 26 : 22) }, pr: 1 }}>{participantUnit(participant)}</Typography>
-          <Typography sx={{ textAlign: 'right', color: '#ff766d', fontWeight: 900, fontSize: { xs: 24, md: activeSubgroup.isDiving ? 45 : (prominentRows ? 46 : 39) } }}>{showScore(result.displayScore ?? result.score)}</Typography>
+          <Typography sx={{ color: '#d6e4f3', fontSize: enlargedRows ? 30 : (activeSubgroup.isDiving ? 27 : (prominentRows ? 26 : 22)), pr: 1 }}>{participantUnit(participant)}</Typography>
+          <Typography sx={{ textAlign: 'right', color: '#ff766d', fontWeight: 900, fontSize: enlargedRows ? 54 : (activeSubgroup.isDiving ? 45 : (prominentRows ? 46 : 39)) }}>{showScore(result.displayScore ?? result.score)}</Typography>
         </Box>;
       })}
       </Box>
