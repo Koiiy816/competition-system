@@ -1384,7 +1384,7 @@ const ResultsPage = () => {
     XLSX.writeFile(workbook, `${scheduleName} - 成绩公告.xlsx`);
   };
 
-  const handlePrint = (scheduleName, scheduleResults, divingPrintType = 'rank') => {
+  const handlePrint = async (scheduleName, scheduleResults, divingPrintType = 'rank') => {
     const selectedCompetition = competitions.find(c => c._id === filters.competitionId);
     const sourceName = String(scheduleName || '').replace(/ · (男子|女子|性别待核实)$/, '');
     const projectSchedules = schedules.filter(schedule => getRankingProjectName(schedule) === sourceName);
@@ -1410,6 +1410,22 @@ const ResultsPage = () => {
     // 跳水明细保留测试选手；名次公告及其他项目继续排除。
     const includeDivingTests = divingPrintType === 'detail' && scheduleResults.some(isDivingResult);
     const validResults = scheduleResults.filter(r => includeDivingTests || !r.participant?.isTest);
+    if (includeDivingTests) {
+      try {
+        const scheduleIds = [...new Set(projectSchedules.map(schedule => schedule._id).filter(Boolean))];
+        const responses = await Promise.all(scheduleIds.map(scheduleId => resultService.getResults(filters.competitionId, { scheduleId, limit: 1000 })));
+        const existing = new Set(validResults.map(result => String(result._id)));
+        responses.flatMap(response => response.data || []).forEach(result => {
+          if (result.participant?.isTest && result.details?.isAbsent && !existing.has(String(result._id))) {
+            validResults.push(result);
+            existing.add(String(result._id));
+          }
+        });
+      } catch (error) {
+        alert(error.message || '无法读取弃权的测试选手，请重试');
+        return;
+      }
+    }
 
     validResults.forEach(r => {
       if (r.participant) {
