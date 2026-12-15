@@ -241,8 +241,8 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
         const { isAbsent } = getScoreData(participant);
         const diveScore = Number(results[participant.__printKey || participant._id || participant]?.details?.dives?.[roundIndex]?.score || 0);
         totals[participantIndex] += diveScore;
-        return { participantIndex, isAbsent, score: totals[participantIndex] };
-      }).sort((a, b) => Number(a.isAbsent) - Number(b.isAbsent) || b.score - a.score);
+        return { participantIndex, isAbsent, isTest: Boolean(participant?.isTest), score: totals[participantIndex] };
+      }).filter((row) => !row.isTest).sort((a, b) => Number(a.isAbsent) - Number(b.isAbsent) || b.score - a.score);
       let rank = 0;
       let previousScore;
       return new Map(rows.map((row, index) => {
@@ -274,13 +274,13 @@ const PrintPreviewModal = ({ open, onClose, schedule, participants, results, use
             const dive = dives[roundIndex];
             cumulative += Number(dive?.score || 0);
             return <TableRow key={`${participant._id || participantIndex}-${roundIndex}`}>
-              {roundIndex === 0 && <TableCell rowSpan={count} align="center" className="detail-name-cell" sx={{ whiteSpace: 'normal', wordBreak: 'break-all', overflowWrap: 'anywhere' }}>{participant?.isVirtualTeam ? (participant.teamMembers || []).map((member, memberIndex) => <React.Fragment key={member._id || memberIndex}>{member.name}{memberIndex < participant.teamMembers.length - 1 && <br />}</React.Fragment>) : name}</TableCell>}
+              {roundIndex === 0 && <TableCell rowSpan={count} align="center" className="detail-name-cell" sx={{ whiteSpace: 'normal', wordBreak: 'break-all', overflowWrap: 'anywhere' }}>{participant?.isVirtualTeam ? (participant.teamMembers || []).map((member, memberIndex) => <React.Fragment key={member._id || memberIndex}>{member.name}{memberIndex < participant.teamMembers.length - 1 && <br />}</React.Fragment>) : name}{participant?.isTest && <>（测试）</>}</TableCell>}
               {roundIndex === 0 && <TableCell rowSpan={count} align="center" className="detail-unit-cell" sx={{ whiteSpace: 'normal', wordBreak: 'break-all', overflowWrap: 'anywhere' }}>{unit}</TableCell>}
               <TableCell align="center" className="detail-action-cell">{dive?.actionCode || dive?.actionName || (isAbsent ? '弃权' : '-')}</TableCell><TableCell align="center">{dive?.difficulty ?? '-'}</TableCell>
               {[0, 1, 2, 3, 4].map((judge) => <TableCell key={judge} align="center">{dive?.scores?.[judge] ?? '-'}</TableCell>)}
               <TableCell align="center">{dive ? Number(dive.score || 0).toFixed(2) : '-'}</TableCell><TableCell align="center">{dive ? roundRanks[roundIndex]?.get(participantIndex) ?? '-' : '-'}</TableCell><TableCell align="center">{dive ? cumulative.toFixed(2) : '-'}</TableCell>
               {roundIndex === 0 && <TableCell rowSpan={count} align="center">{participantRanks[participantIndex]}</TableCell>}
-              {roundIndex === 0 && <TableCell rowSpan={count} align="center">{isAbsent || participantRanks[participantIndex] === 1 ? '' : (leaderScore - finalScore).toFixed(2)}</TableCell>}
+              {roundIndex === 0 && <TableCell rowSpan={count} align="center">{participant?.isTest || isAbsent || participantRanks[participantIndex] === 1 ? '' : (leaderScore - finalScore).toFixed(2)}</TableCell>}
             </TableRow>;
           });
           if (participantIndex < sortedParticipants.length - 1) {

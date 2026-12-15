@@ -1407,8 +1407,9 @@ const ResultsPage = () => {
     const vParticipants = [];
     const vResults = {};
 
-    // 过滤掉测试人员
-    const validResults = scheduleResults.filter(r => !r.participant?.isTest);
+    // 跳水明细保留测试选手；名次公告及其他项目继续排除。
+    const includeDivingTests = divingPrintType === 'detail' && scheduleResults.some(isDivingResult);
+    const validResults = scheduleResults.filter(r => includeDivingTests || !r.participant?.isTest);
 
     validResults.forEach(r => {
       if (r.participant) {
@@ -1772,7 +1773,7 @@ const ResultsPage = () => {
                       <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => openTrampolineAnnouncement(scheduleName, announcementResults, 'detail')} sx={{ mr: 1 }}>明细成绩公告</Button>
                       <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => openTrampolineAnnouncement(scheduleName, announcementResults, 'rank')} sx={{ mr: 1 }}>成绩公告</Button>
                     </> : (scheduleResults.some((result) => isDivingResult(result) || isStrengthResult(result)) ? <>
-                      <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => handlePrint(scheduleName, scheduleResults, 'detail')} sx={{ mr: 1 }}>
+                      <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => handlePrint(scheduleName, filteredGroupedResults[scheduleName], 'detail')} sx={{ mr: 1 }}>
                         明细成绩公告
                       </Button>
                       <Button variant="outlined" size="small" startIcon={<PrintIcon />} onClick={() => handlePrint(scheduleName, scheduleResults, 'rank')} sx={{ mr: 1 }}>

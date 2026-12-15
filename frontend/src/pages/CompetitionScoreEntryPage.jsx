@@ -1383,7 +1383,7 @@ const CompetitionScoreEntryPage = () => {
         open={printModalOpen}
         onClose={() => setPrintModalOpen(false)}
         schedule={schedule ? { ...schedule, name: getScheduleDisplayName(competition, schedule), competitionName: competition?.name || schedule?.competitionName, awardRules: competition?.awardRules, showPrizeLevels: isWushuFloorAwardCompetition(competition), divingPrintType } : schedule}
-        participants={(schedule?.scoringMode === 'diving' ? scoringParticipants : participants).filter(p => !p.isTest)}
+        participants={(schedule?.scoringMode === 'diving' ? scoringParticipants : participants).filter(p => !p.isTest || (divingPrintType === 'detail' && schedule?.scoringMode === 'diving' && !isStrengthSchedule(schedule)))}
         results={results}
         user={user}
       />
